@@ -1,0 +1,44 @@
+name: Environment Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Zielumgebung fuer den Variablen-Check
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - prod
+
+permissions:
+  contents: read
+
+jobs:
+  show-env-vars:
+    name: Show Environment Variables (${{ inputs.environment }})
+    runs-on: ubuntu-24.04
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.FRONTEND_URL }}
+    steps:
+      - name: Print non-secret environment variables
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ARTIFACT_BUCKET: ${{ vars.ARTIFACT_BUCKET }}
+          FRONTEND_BUCKET: ${{ vars.FRONTEND_BUCKET }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          CONSOLE_URL: ${{ vars.CONSOLE_URL }}
+          VERSION_URL: ${{ vars.VERSION_URL }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+        run: |
+          echo "Environment:     $TARGET_ENV"
+          echo "AWS_REGION:      $AWS_REGION"
+          echo "ARTIFACT_BUCKET: $ARTIFACT_BUCKET"
+          echo "FRONTEND_BUCKET: $FRONTEND_BUCKET"
+          echo "FRONTEND_URL:    $FRONTEND_URL"
+          echo "CONSOLE_URL:     $CONSOLE_URL"
+          echo "VERSION_URL:     $VERSION_URL"
+          echo "INSTANCE_ID:     $INSTANCE_ID"

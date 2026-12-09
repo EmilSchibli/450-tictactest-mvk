@@ -159,6 +159,22 @@ Wird ein Session-Token öffentlich, kann jemand bis zum Session-Ende tun, was `L
 
 In einem festen Konto ohne Lab-Sperre wäre der Weg OIDC. GitHub Actions holt für den Lauf ein kurzlebiges Token. AWS vertraut dem GitHub-OIDC-Provider und einer Rolle, deren Trust nur dieses Repository und nur Tags `v*` zulässt. Der Workflow nimmt die Rolle an und speichert keinen Schlüssel. Das Token gilt Minuten und nur für diese Rolle. Hier ist das nicht möglich, weil das Lab keine eigene Rolle erlaubt.
 
+### GitHub Environments (staging und prod)
+
+Seit Auftrag 324-2 liegen die umgebungsabhängigen Zielwerte nicht mehr auf Repository-Ebene, sondern getrennt in den GitHub Environments **`staging`** und **`prod`** mit identischen Variablennamen:
+
+| Kategorie | Ebene in GitHub | Werte | Begründung |
+|---|---|---|---|
+| **Environment Variables** | `staging` und `prod` (identische Namen) | `AWS_REGION`, `ARTIFACT_BUCKET`, `FRONTEND_BUCKET`, `FRONTEND_URL`, `CONSOLE_URL`, `VERSION_URL`, `INSTANCE_ID` | Keine Geheimnisse; unterscheiden sich pro Umgebung und dürfen beim Debuggen im Log sichtbar sein. |
+| **Environment Secrets** | `staging` bzw. `prod` (bei Bedarf) | Aktuell keine (Deploy nutzt AWS SSM statt SSH). Bei SSH/SCP-Deploy läge hier pro Umgebung ein eigener `SSH_PRIVATE_KEY`. | Pro Umgebung getrennt, damit ein Job mit `environment: staging` nie auf `prod` zugreifen kann. |
+| **Repository Secrets** | Repository-Ebene (für alle Umgebungen) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `DEPLOY_KEY` | Im AWS Learner Lab laufen `staging` und `prod` im selben Konto mit denselben temporären Session-Credentials. In getrennten AWS-Konten würden diese pro Environment (oder per OIDC-Role-ARN pro Environment) getrennt. |
+| **Nie in GitHub** | Lokal / ausgeschlossen (`.gitignore`) | `*.tfstate`, `*.tfstate.*`, `*.tfvars`, privater SSH-Schlüssel (`.pem`), `~/.aws/credentials` | Gehören weder ins Repository noch in Workflow-Logs. |
+
+**Nach `tofu destroy` und `tofu apply` einer Umgebung:**
+Dabei ändern sich `INSTANCE_ID`, `CONSOLE_URL` und `VERSION_URL` (neue Elastic IP). Die Bucket-Namen (`ARTIFACT_BUCKET`, `FRONTEND_BUCKET`, `FRONTEND_URL`) und `AWS_REGION` bleiben gleich, werden aber trotzdem mit synchronisiert. Damit kein Wert vergessen geht und nichts im falschen Environment landet, liest `sh infra/update-github-env.sh <staging|prod>` alle Outputs direkt aus `tofu -chdir=infra/envs/<env> output -raw` und schreibt sie gebündelt in das jeweilige GitHub Environment.
+
+Die ehemaligen umgebungsbezogenen Repository-Variables wurden entfernt. `.github/workflows/deploy.yml` verwendet für `backend` und `frontend` ausdrücklich `environment: { name: staging, url: ${{ vars.FRONTEND_URL }} }`. Der manuelle Prüf-Workflow `.github/workflows/env-check.yml` gibt ohne Secrets aus, dass `staging` und `prod` unterschiedliche Variablen liefern.
+
 ## Was sich seit dem letzten Release geändert hat
 
 `ops/release-changes.sh vX.Y.Z` vergleicht den Tag mit dem vorherigen Release-Tag und gibt aus, ob Backend und Frontend deployt werden. Der vorherige Tag ist die Grenze, weil ein Release alle Commits seit dieser Grenze enthält. Der jüngste Commit davon ist nur ein Teil.
