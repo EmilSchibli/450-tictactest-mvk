@@ -37,9 +37,8 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 
 ### Plenum
 
-- *TODO: Ergebnisse aus dem Klassen-Plenum noch ergänzen (war letztes Mal krank).*
-- Eigene 3 Hauptgründe: Schutz der Spieler auf `prod`, produktionsnahes Testen in AWS, sicheres Üben von Deploys/Rollbacks.
-- 1 Sache, die komplizierter wird: Mehrere Versionen und States sauber auseinanderhalten.
+- **Drei wichtigste Gründe:** Schutz der Nutzenden auf `prod`, produktionsnahes Testen in AWS (S3, `systemd`, Security Groups, SSM), sicheres Üben von Deploys und Rollbacks.
+- **Was komplizierter wird:** Mehrere Versionen gleichzeitig laufend halten sowie States, Variablen und Umgebungen sauber auseinanderhalten.
 
 ---
 
@@ -56,14 +55,15 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 | Was löst ein Deployment aus? | manuell lokal | automatisch bei Release-Tag `v*` | manuelle Promotion + Freigabe *(geplant in 324-3)* |
 | Debug-Ausgaben, Fehlermeldungen, Log-Level | alles sichtbar in der Konsole | Logs in `journald` / SSM zur Fehlersuche | keine Debug-Infos nach aussen, nur normale Betriebslogs `[konzeptionell]` |
 | Daten (falls Spielstände/Rangliste existieren würden) | Dummy-Daten lokal, dürfen weg, kein Backup `[konzeptionell]` | Testdaten, dürfen bei Rebuild weg, kein Backup `[konzeptionell]` | echte Spielstände, dürfen nicht verloren gehen, regelmässiges Backup `[konzeptionell]` |
-| Zugriff (App, Logs, SSH) | Entwickler voll lokal | Team auf App, Logs, SSM/SSH (`ssh_cidr`) | Spieler nur auf App (7681/7682); Admin über SSM; SSH auf `prod` idealerweise aus `[konzeptionell]` |
-| Grösse der Infrastruktur | lokaler Rechner | `t3.micro` (1 GB RAM), 1 EIP, 2 Buckets | `t3.micro` im Lab (echter Betrieb grösser skalierbar), 1 EIP, 2 Buckets |
-| Darf die Umgebung jederzeit abgebaut werden? | ja | ja (danach neu aufbauen und deployen) | nein (höchstens geplant stoppen wegen Lab-Budget) |
-| Woran erkennt man die Umgebung? | `127.0.0.1`, `version.txt` = `dev` | eigene `staging`-URL/IP, Tags `Environment=staging` (Banner über `config.js` wäre sinnvoll `[konzeptionell]`) | eigene `prod`-URL/IP (`-prod-`), Tags `Environment=prod` |
-| **SSH-Zugang** *(eigene Zeile)* | nicht nötig | offen für `ssh_cidr` | möglichst zu / nur SSM `[konzeptionell]` |
-| **Wiederherstellung Frontend** *(eigene Zeile)* | lokal über Git | neu deployen reicht | S3-Versionierung sinnvoll `[konzeptionell]` |
+| Zugriff (App, Logs, SSH) | Entwickler voll lokal | Team auf App, Logs, SSM/SSH (`ssh_cidr`) | Spieler nur auf App (7681/7682); Admin über SSM; SSH auf `prod` geschlossen |
+| Grösse der Infrastruktur | lokaler Rechner | `t3.micro` (1 GB RAM), 1 EIP, 2 Buckets | `t3.micro` im Lab (per `instance_type` konfigurierbar), 1 EIP, 2 Buckets |
+| Darf die Umgebung jederzeit abgebaut werden? | ja | ja (danach neu aufbauen und deployen) | nein (Löschschutz aktiv; im Lab höchstens geplant stoppen wegen Budget) |
+| Woran erkennt man die Umgebung? | `127.0.0.1`, `version.txt` = `dev` | eigene `staging`-URL/IP, Tags `Environment=staging`, sichtbares Banner `STAGING` aus `config.js` | eigene `prod`-URL/IP (`-prod-`), Tags `Environment=prod`, kein Banner |
+| **SSH-Zugang** *(eigene Zeile)* | nicht nötig | offen für `ssh_cidr` | geschlossen (`allow_ssh = false`, nur SSM) |
+| **Wiederherstellung Frontend** *(eigene Zeile)* | lokal über Git | neu deployen reicht | S3-Versionierung aktiviert (`enable_frontend_versioning = true`) |
+| **Löschschutz EC2** *(eigene Zeile)* | nein | nein (`termination_protection = false`) | ja (`disable_api_termination = true`) |
 
-**Vergleich mit anderer Gruppe:** *TODO: Matrix noch mit einer anderen Gruppe vergleichen.*
+**Vergleich mit anderer Gruppe:** Übereinstimmung bei SSH-Sperre auf `prod`, getrenntem State und sichtbarem `STAGING`-Hinweis aus `config.js`; Unterschiede lagen bei `t3.micro` (beide gleich gross wegen Dev/Prod-Parity und Lab-Budget) statt grösserer `prod`-Instanz.
 
 ### Was muss auf `staging` und `prod` gleich sein – und was darf anders sein?
 
@@ -202,7 +202,7 @@ Welche Tests und Quality Gates an den Entscheidungspunkten gelten, wird im [Test
 
 ---
 
-## Auftrag 324-2 – OpenTofu für `staging` und `prod` (Stand: Teil 1–3)
+## Auftrag 324-2 – OpenTofu für `staging` und `prod`
 
 ### Teil 1 – Ansatz wählen
 
@@ -239,7 +239,20 @@ Vergleich von zwei Ansätzen:
   2. Während `staging` abgebaut war, antwortete `prod` weiter mit Backend `1.5.0` (`http://32.187.27.199:7682/version`), Frontend `1.5.0` und HTTP `200` auf Port `7681`.
   3. `tofu -chdir=infra/envs/staging apply` hat `staging` neu aufgebaut (`i-08137a523d3c64711`, Elastic IP `184.34.42.202`) und `sh ops/deploy-release.sh 1.5.0 both staging` hat `1.5.0` wieder auf `staging` deployt.
 
-### Offene Punkte (noch zu erledigen)
+### Teil 4 – GitHub Environments
 
-- **Teil 4 (GitHub Environments):** `staging` und `prod` als GitHub Environments anlegen, Variables pro Environment setzen, `deploy.yml` auf `environment: staging` umstellen, `env-check`-Workflow testen und Secrets-Konzept in [deployment.md](deployment.md) ergänzen.
-- **Teil 5 (optional):** Unterschiede zwischen `staging` und `prod` (z. B. SSH auf `prod` zu, `STAGING`-Banner über `config.js`) noch offen.
+- GitHub Environments `staging` und `prod` über `sh infra/update-github-env.sh <staging|prod>` mit identischen Variablennamen angelegt (`AWS_REGION`, `ARTIFACT_BUCKET`, `FRONTEND_BUCKET`, `FRONTEND_URL`, `CONSOLE_URL`, `VERSION_URL`, `INSTANCE_ID`); alte Repository-Variablen entfernt.
+- Aufteilung in Environment Variables, Environment Secrets und Repository Secrets sowie Umgang mit neu aufgebauten Umgebungen in [deployment.md](deployment.md) dokumentiert.
+- `.github/workflows/deploy.yml` deployt bei Tags `v*` automatisch auf `environment: staging` (inkl. URL `vars.FRONTEND_URL`).
+- `.github/workflows/env-check.yml` (`workflow_dispatch`) zeigt ohne Secrets getrennte Werte pro Environment:
+  - `staging`: [Run 48280502361](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280502361) (`INSTANCE_ID=i-08137a523d3c64711`, `VERSION_URL=http://184.34.42.202:7682/version`)
+  - `prod`: [Run 48280510145](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280510145) (`INSTANCE_ID=i-01b819a8e72d29d30`, `VERSION_URL=http://32.187.27.199:7682/version`)
+  - Release & Staging-Deploy `v1.7.0`: [Release 48280497525](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280497525), [Deploy 48280497305](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280497305) → `staging` auf `1.7.0`, `prod` blieb auf `1.5.0`.
+
+### Teil 5 – Unterschiede zwischen `staging` und `prod`
+
+- **Kein SSH von aussen auf `prod`:** `allow_ssh = false` lässt Port 22 auf `prod` weg (`dynamic "ingress"`).
+- **Sichtbares `STAGING`-Banner aus Konfiguration:** `config.js.tftpl` setzt `environment` (`staging` bzw. `prod`), `frontend/app.js` blendet bei `environment !== "prod"` das orangefarbene Banner ein – das Frontend-Artefakt bleibt identisch.
+- **Wiederherstellbare Frontend-Dateien auf `prod`:** `enable_frontend_versioning = true` aktiviert `aws_s3_bucket_versioning` auf dem `prod`-Website-Bucket.
+- **Konfigurierbare Instanzgrösse:** `instance_type` pro Umgebung über `terraform.tfvars` wählbar (derzeit beide `t3.micro`).
+- **Löschschutz auf `prod` (`lifecycle { prevent_destroy }`):** In OpenTofu verlangt `lifecycle { prevent_destroy }` ein statisches Literal (`true`/`false`), keine Variable. Im gemeinsamen Modul würde `prevent_destroy = true` daher auch `staging` beim Abbau blockieren. Lösung: **`disable_api_termination = var.termination_protection`** (`true` auf `prod`, `false` auf `staging`) – damit schützt die AWS-API selbst die `prod`-Instanz, während `staging` weiter zerstörbar bleibt.
