@@ -1,24 +1,22 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  artifact_bucket = "tictactest-artifacts-${data.aws_caller_identity.current.account_id}"
-  frontend_bucket = "tictactest-frontend-${data.aws_caller_identity.current.account_id}"
+  artifact_bucket = "tictactest-artifacts${var.bucket_env_suffix}-${data.aws_caller_identity.current.account_id}"
+  frontend_bucket = "tictactest-frontend${var.bucket_env_suffix}-${data.aws_caller_identity.current.account_id}"
 }
 
-# The lab SCP denies s3:GetBucketObjectLockConfiguration. The aws_s3_bucket
-# resource reads that on every plan, so the buckets are created with the CLI.
 resource "terraform_data" "artifact_bucket" {
   input = local.artifact_bucket
 
   provisioner "local-exec" {
     when        = create
-    interpreter = ["bash", "-lc"]
-    command     = "aws s3api head-bucket --bucket ${self.input} --region ${var.aws_region} 2>/dev/null || aws s3api create-bucket --bucket ${self.input} --region ${var.aws_region} --create-bucket-configuration LocationConstraint=${var.aws_region}"
+    interpreter = ["bash", "-c"]
+    command     = "aws s3api head-bucket --bucket ${self.input} --region ${var.aws_region} 2>/dev/null || aws s3api create-bucket --bucket ${self.input} --region ${var.aws_region} --create-bucket-configuration LocationConstraint=${var.aws_region}; aws s3api put-bucket-tagging --bucket ${self.input} --region ${var.aws_region} --tagging 'TagSet=[{Key=Name,Value=${self.input}},{Key=Environment,Value=${var.environment}}]' 2>/dev/null || true"
   }
 
   provisioner "local-exec" {
     when        = destroy
-    interpreter = ["bash", "-lc"]
+    interpreter = ["bash", "-c"]
     command     = "aws s3 rb s3://${self.input} --force || true"
   }
 }
@@ -28,13 +26,13 @@ resource "terraform_data" "frontend_bucket" {
 
   provisioner "local-exec" {
     when        = create
-    interpreter = ["bash", "-lc"]
-    command     = "aws s3api head-bucket --bucket ${self.input} --region ${var.aws_region} 2>/dev/null || aws s3api create-bucket --bucket ${self.input} --region ${var.aws_region} --create-bucket-configuration LocationConstraint=${var.aws_region}"
+    interpreter = ["bash", "-c"]
+    command     = "aws s3api head-bucket --bucket ${self.input} --region ${var.aws_region} 2>/dev/null || aws s3api create-bucket --bucket ${self.input} --region ${var.aws_region} --create-bucket-configuration LocationConstraint=${var.aws_region}; aws s3api put-bucket-tagging --bucket ${self.input} --region ${var.aws_region} --tagging 'TagSet=[{Key=Name,Value=${self.input}},{Key=Environment,Value=${var.environment}}]' 2>/dev/null || true"
   }
 
   provisioner "local-exec" {
     when        = destroy
-    interpreter = ["bash", "-lc"]
+    interpreter = ["bash", "-c"]
     command     = "aws s3 rb s3://${self.input} --force || true"
   }
 }
@@ -88,7 +86,7 @@ resource "aws_s3_bucket_policy" "frontend" {
 resource "aws_s3_object" "config" {
   bucket       = local.frontend_bucket
   key          = "config.js"
-  content_type = "application/javascript"
+  content_type = "text/javascript"
   content = templatefile("${path.module}/templates/config.js.tftpl", {
     public_ip = aws_eip.web.public_ip
   })

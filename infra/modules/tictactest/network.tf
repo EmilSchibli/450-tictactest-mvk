@@ -18,10 +18,20 @@ data "aws_route_table" "main" {
   }
 }
 
-resource "aws_route" "public" {
-  route_table_id         = data.aws_route_table.main.id
-  destination_cidr_block = "0.0.0.0/0"
-  gateway_id             = data.aws_internet_gateway.default.id
+# Die Default-Route 0.0.0.0/0 wird von staging und prod geteilt und darf bei
+# tofu destroy auf staging nicht fuer prod geloescht werden.
+resource "terraform_data" "ensure_public_route" {
+  input = {
+    route_table_id = data.aws_route_table.main.id
+    gateway_id     = data.aws_internet_gateway.default.id
+    region         = var.aws_region
+  }
+
+  provisioner "local-exec" {
+    when        = create
+    interpreter = ["bash", "-c"]
+    command     = "aws ec2 create-route --route-table-id ${self.input.route_table_id} --destination-cidr-block 0.0.0.0/0 --gateway-id ${self.input.gateway_id} --region ${self.input.region} 2>/dev/null || true"
+  }
 }
 
 data "aws_subnets" "default" {
@@ -37,7 +47,7 @@ data "aws_subnets" "default" {
 }
 
 resource "aws_security_group" "web" {
-  name_prefix = "tictactest-"
+  name_prefix = coalesce(var.security_group_name_prefix, "tictactest-${var.environment}-")
   description = "SSH nur von der eigenen Adresse, Spiel und Version aus dem Browser"
   vpc_id      = data.aws_vpc.default.id
 
@@ -82,7 +92,12 @@ resource "aws_security_group" "web" {
   }
 
   tags = {
-    Name = "tictactest"
+    Name        = "tictactest-${var.environment}"
+    Environment = var.environment
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
@@ -90,7 +105,8 @@ resource "aws_eip" "web" {
   domain = "vpc"
 
   tags = {
-    Name = "tictactest"
+    Name        = "tictactest-${var.environment}"
+    Environment = var.environment
   }
 }
 

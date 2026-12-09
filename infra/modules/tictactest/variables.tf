@@ -1,7 +1,11 @@
+variable "environment" {
+  description = "Name der Umgebung (staging oder prod)."
+  type        = string
+}
+
 variable "aws_region" {
   description = "Region des Learner Labs."
   type        = string
-  default     = "us-east-1"
 }
 
 variable "instance_type" {
@@ -11,7 +15,7 @@ variable "instance_type" {
 }
 
 variable "key_name" {
-  description = "Name des SSH-Schlüssels aus dem IaC-Auftrag. Den privaten Schlüssel nicht ins Repo legen."
+  description = "Name des SSH-Schluessels im AWS-Konto."
   type        = string
 }
 
@@ -29,4 +33,16 @@ variable "instance_profile_name" {
   description = "Vorhandenes Lab-Profil. Es wird keine eigene IAM-Rolle angelegt."
   type        = string
   default     = "LabInstanceProfile"
+}
+
+variable "bucket_env_suffix" {
+  description = "Optionales Suffix fuer S3-Buckets (leer fuer uebernommenes staging, -prod fuer prod)."
+  type        = string
+  default     = ""
+}
+
+variable "security_group_name_prefix" {
+  description = "Optionaler name_prefix fuer die Security Group."
+  type        = string
+  default     = null
 }

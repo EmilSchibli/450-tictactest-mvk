@@ -3,8 +3,9 @@
 # Does not run tofu apply and does not create an instance.
 # The jar is downloaded from the GitHub Release. Nothing is rebuilt here.
 set -eu
-version=${1:?usage: deploy-release.sh X.Y.Z [both|backend|frontend]}
+version=${1:?usage: deploy-release.sh X.Y.Z [both|backend|frontend] [staging|prod]}
 part=${2:-both}
+target_env=${3:-${TICTACTEST_ENV:-staging}}
 case "$part" in
 	both|backend|frontend) ;;
 	*)
@@ -21,7 +22,7 @@ if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
 fi
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-infra="$root/infra"
+infra="$root/infra/envs/$target_env"
 
 if [ -n "${ARTIFACT_BUCKET:-}" ]; then
 	bucket=$ARTIFACT_BUCKET
@@ -31,12 +32,12 @@ if [ -n "${ARTIFACT_BUCKET:-}" ]; then
 	version_url=${VERSION_URL:?VERSION_URL}
 	frontend_url=${FRONTEND_URL:?FRONTEND_URL}
 else
-	bucket=$(tofu -chdir="$infra" output -raw artifact_bucket)
-	frontend_bucket=$(tofu -chdir="$infra" output -raw frontend_bucket)
-	instance=$(tofu -chdir="$infra" output -raw instance_id)
-	region=$(tofu -chdir="$infra" output -raw aws_region)
-	version_url=$(tofu -chdir="$infra" output -raw version_url)
-	frontend_url=$(tofu -chdir="$infra" output -raw frontend_url)
+	bucket=$(tofu -chdir="$infra" output -raw artifact_bucket | tr -d '\r')
+	frontend_bucket=$(tofu -chdir="$infra" output -raw frontend_bucket | tr -d '\r')
+	instance=$(tofu -chdir="$infra" output -raw instance_id | tr -d '\r')
+	region=$(tofu -chdir="$infra" output -raw aws_region | tr -d '\r')
+	version_url=$(tofu -chdir="$infra" output -raw version_url | tr -d '\r')
+	frontend_url=$(tofu -chdir="$infra" output -raw frontend_url | tr -d '\r')
 fi
 
 aws sts get-caller-identity --region "$region" >/dev/null

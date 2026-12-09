@@ -32,15 +32,14 @@ locals {
 }
 
 resource "aws_instance" "web" {
-  ami           = data.aws_ami.amazon_linux.id
-  instance_type = var.instance_type
-  subnet_id     = data.aws_subnets.default.ids[0]
-  key_name      = var.key_name
+  ami                    = data.aws_ami.amazon_linux.id
+  instance_type          = var.instance_type
+  subnet_id              = data.aws_subnets.default.ids[0]
+  key_name               = var.key_name
   vpc_security_group_ids = [aws_security_group.web.id]
   iam_instance_profile   = data.aws_iam_instance_profile.lab.name
-  depends_on             = [aws_route.public]
+  depends_on             = [terraform_data.ensure_public_route]
 
-  # A new release must not recreate this instance. The version lives in S3, not here.
   user_data_replace_on_change = false
   user_data = templatefile("${path.module}/templates/user-data.sh.tftpl", {
     corretto_url    = local.corretto_url
@@ -56,7 +55,12 @@ resource "aws_instance" "web" {
     http_tokens   = "required"
   }
 
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
   tags = {
-    Name = "tictactest"
+    Name        = "tictactest-${var.environment}"
+    Environment = var.environment
   }
 }
