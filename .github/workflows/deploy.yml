@@ -7,105 +7,109 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Bereits veröffentlichte Version, zum Beispiel 1.2.0
+        description: Bereits veröffentlichte Version (z. B. 1.8.0)
         required: true
         type: string
+      target:
+        description: Zielumgebung
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - prod
 
 permissions:
   contents: read
-
-concurrency:
-  group: deploy
-  cancel-in-progress: false
+  actions: read
+  deployments: read
 
 jobs:
-  # Änderungen prüfen
-  changes:
-    name: Changes
+  # Ziel & Assets prüfen
+  prepare:
+    name: Prepare
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.plan.outputs.version }}
-      backend: ${{ steps.plan.outputs.backend }}
-      frontend: ${{ steps.plan.outputs.frontend }}
+      run_staging: ${{ steps.plan.outputs.run_staging }}
+      run_prod: ${{ steps.plan.outputs.run_prod }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Decide what to deploy
+      - name: Resolve version and targets
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TARGET: ${{ inputs.target }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -eu
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             version=${INPUT_VERSION#v}
-            backend=true
-            frontend=true
+            if [ "$INPUT_TARGET" = "staging" ]; then
+              run_staging=true
+              run_prod=false
+            else
+              run_staging=false
+              run_prod=true
+            fi
           else
             version=${REF_NAME#v}
-            plan=$(sh ops/release-changes.sh "$REF_NAME")
-            printf '%s\n' "$plan"
-            backend=$(printf '%s\n' "$plan" | awk -F= '$1=="backend" { print $2 }')
-            frontend=$(printf '%s\n' "$plan" | awk -F= '$1=="frontend" { print $2 }')
+            run_staging=true
+            run_prod=true
           fi
           if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::version must be X.Y.Z"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
-          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "run_staging=$run_staging" >> "$GITHUB_OUTPUT"
+          echo "run_prod=$run_prod" >> "$GITHUB_OUTPUT"
 
-      - name: Release assets exist
+      - name: Wait for release assets
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-          BACKEND: ${{ steps.plan.outputs.backend }}
-          FRONTEND: ${{ steps.plan.outputs.frontend }}
         run: |
           set -eu
           base="https://github.com/EmilSchibli/450-tictactest-mvk/releases/download/v$VERSION"
-          ready() {
-            curl -fsSL -o /dev/null "$1"
-          }
+          ready() { curl -fsSL -o /dev/null "$1"; }
           i=0
           while [ "$i" -lt 36 ]; do
             ok=true
-            if [ "$BACKEND" = true ]; then
-              ready "$base/tictactest-$VERSION.jar" || ok=false
-              ready "$base/tictactest-webconsole-$VERSION.zip" || ok=false
-            fi
-            if [ "$FRONTEND" = true ]; then
-              ready "$base/tictactest-frontend-$VERSION.zip" || ok=false
-            fi
+            ready "$base/tictactest-$VERSION.jar" || ok=false
+            ready "$base/tictactest-webconsole-$VERSION.zip" || ok=false
+            ready "$base/tictactest-frontend-$VERSION.zip" || ok=false
             if [ "$ok" = true ]; then
               exit 0
             fi
             i=$((i + 1))
             sleep 10
           done
-          echo "::error::release assets for $VERSION were not published" >&2
+          echo "::error::release assets for v$VERSION were not published" >&2
           exit 1
 
-  # Backend (staging)
-  backend:
-    name: Backend (staging)
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
+  # Deploy & Tests auf staging
+  deploy-staging:
+    name: Deploy & Check (staging)
+    needs: prepare
+    if: needs.prepare.outputs.run_staging == 'true'
     runs-on: ubuntu-24.04
     environment:
       name: staging
       url: ${{ vars.FRONTEND_URL }}
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
 
-      - name: Session is still valid
+      - name: Fetch tags and hotfix branches
+        run: git fetch origin --tags '+refs/heads/hotfix/*:refs/remotes/origin/hotfix/*'
+
+      - name: AWS session check
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -113,8 +117,11 @@ jobs:
           AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
         run: aws sts get-caller-identity >/dev/null
 
-      - name: Deploy the release jar
+      - name: Compute diff vs running staging and deploy
+        id: deploy
         env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
@@ -124,33 +131,175 @@ jobs:
           INSTANCE_ID: ${{ vars.INSTANCE_ID }}
           VERSION_URL: ${{ vars.VERSION_URL }}
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
-        run: sh ops/deploy-release.sh "${{ needs.changes.outputs.version }}" backend
+        run: |
+          set -eu
+          running_be=$(curl -fsS "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+          running_fe=$(curl -fsS "$FRONTEND_URL/version.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          plan=$(sh ops/release-changes.sh "v$VERSION" "${running_be:-none}" "${running_fe:-none}")
+          printf '%s\n' "$plan"
+          backend=$(printf '%s\n' "$plan" | awk -F= '$1=="backend" { print $2 }')
+          frontend=$(printf '%s\n' "$plan" | awk -F= '$1=="frontend" { print $2 }')
 
-  # Frontend (staging)
-  frontend:
-    name: Frontend (staging)
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$backend" = "false" ] && [ "$frontend" = "false" ]; then
+            backend=true
+            frontend=true
+          fi
+
+          if [ "$backend" = "true" ]; then
+            sh ops/deploy-release.sh "$VERSION" backend
+            expected_be="$VERSION"
+          else
+            expected_be="${running_be:-$VERSION}"
+          fi
+          if [ "$frontend" = "true" ]; then
+            sh ops/deploy-release.sh "$VERSION" frontend
+            expected_fe="$VERSION"
+          else
+            expected_fe="${running_fe:-$VERSION}"
+          fi
+          echo "expected_be=$expected_be" >> "$GITHUB_OUTPUT"
+          echo "expected_fe=$expected_fe" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke tests (staging)
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          CONSOLE_URL: ${{ vars.CONSOLE_URL }}
+          VERSION_URL: ${{ vars.VERSION_URL }}
+        run: sh ops/smoke-test.sh "${{ steps.deploy.outputs.expected_be }}" "${{ steps.deploy.outputs.expected_fe }}"
+
+      - name: Environment checks (staging)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          CONSOLE_URL: ${{ vars.CONSOLE_URL }}
+          VERSION_URL: ${{ vars.VERSION_URL }}
+        run: |
+          sh ops/env-checks.sh staging \
+            "${{ steps.deploy.outputs.expected_be }}" \
+            "${{ steps.deploy.outputs.expected_fe }}" \
+            "env-check-report-staging-${{ needs.prepare.outputs.version }}.md"
+
+      - name: Upload staging report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: env-check-report-staging-${{ needs.prepare.outputs.version }}
+          path: env-check-report-staging-${{ needs.prepare.outputs.version }}.md
+          if-no-files-found: ignore
+
+      - name: Summary (staging)
+        if: always()
+        run: |
+          report="env-check-report-staging-${{ needs.prepare.outputs.version }}.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Gates vor prod prüfen
+  prod-gate:
+    name: Promotion Gate (prod)
+    needs: [prepare, deploy-staging]
+    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.run_prod == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check release status and staging evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          STAGING_RESULT: ${{ needs.deploy-staging.result }}
+        run: |
+          set -eu
+          rel_json=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,body)
+          rel_url=$(printf '%s' "$rel_json" | jq -r '.url')
+          is_pre=$(printf '%s' "$rel_json" | jq -r '.isPrerelease')
+          if [ "$is_pre" = "true" ]; then
+            echo "::error::Release v$VERSION ist ein Pre-Release und darf nicht nach prod"
+            exit 1
+          fi
+          if printf '%s' "$rel_json" | jq -r '.body' | grep -qi 'STATUS:[[:space:]]*REJECTED'; then
+            echo "::error::Release v$VERSION ist als STATUS: REJECTED markiert und fuer prod gesperrt"
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$STAGING_RESULT" != "success" ]; then
+            ok_staging=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=staging&ref=v$VERSION&per_page=10" --jq '.[].id' | while read -r did; do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$did/statuses?per_page=1" --jq '.[0].state // ""')
+              if [ "$state" = "success" ]; then
+                echo "yes"
+                break
+              fi
+            done)
+            if [ "$ok_staging" != "yes" ]; then
+              echo "::error::Kein erfolgreiches staging-Deployment fuer v$VERSION gefunden"
+              exit 1
+            fi
+          fi
+
+          {
+            echo "## Promotion Gate fuer Release v$VERSION"
+            echo ""
+            echo "- **Release:** $rel_url"
+            echo "- **Staging-Prüfung:** erfolgreich (Details im Job *Deploy & Check (staging)* bzw. Deployment-Historie)"
+            echo "- **Workflow-Lauf:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- **Hinweis für Freigabe:** Abnahmeprotokoll (Auftrag 450-2) und Staging-Report vor *Approve* prüfen."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Deploy & Tests auf prod (mit Required Reviewer)
+  deploy-prod:
+    name: Deploy & Check (prod)
+    needs: [prepare, prod-gate]
+    if: needs.prepare.outputs.run_prod == 'true'
     runs-on: ubuntu-24.04
     environment:
-      name: staging
+      name: prod
       url: ${{ vars.FRONTEND_URL }}
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
 
-      - name: Session is still valid
+      - name: Fetch tags and hotfix branches
+        run: git fetch origin --tags '+refs/heads/hotfix/*:refs/remotes/origin/hotfix/*'
+
+      - name: Re-check release not rejected
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -eu
+          body=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
+          if printf '%s' "$body" | grep -qi 'STATUS:[[:space:]]*REJECTED'; then
+            echo "::error::Release v$VERSION wurde während des Wartens als STATUS: REJECTED markiert"
+            exit 1
+          fi
+
+      - name: AWS session check
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
-        run: aws sts get-caller-identity >/dev/null
+        run: |
+          if ! aws sts get-caller-identity >/dev/null 2>&1; then
+            echo "::error::AWS Learner Lab Session abgelaufen. Neue Secrets setzen und Job neu starten."
+            exit 1
+          fi
 
-      - name: Deploy the release frontend
+      - name: Compute diff vs running prod and deploy
+        id: deploy
         env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
@@ -160,4 +309,70 @@ jobs:
           INSTANCE_ID: ${{ vars.INSTANCE_ID }}
           VERSION_URL: ${{ vars.VERSION_URL }}
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
-        run: sh ops/deploy-release.sh "${{ needs.changes.outputs.version }}" frontend
+        run: |
+          set -eu
+          running_be=$(curl -fsS "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+          running_fe=$(curl -fsS "$FRONTEND_URL/version.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          plan=$(sh ops/release-changes.sh "v$VERSION" "${running_be:-none}" "${running_fe:-none}")
+          printf '%s\n' "$plan"
+          backend=$(printf '%s\n' "$plan" | awk -F= '$1=="backend" { print $2 }')
+          frontend=$(printf '%s\n' "$plan" | awk -F= '$1=="frontend" { print $2 }')
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$backend" = "false" ] && [ "$frontend" = "false" ]; then
+            backend=true
+            frontend=true
+          fi
+
+          if [ "$backend" = "true" ]; then
+            sh ops/deploy-release.sh "$VERSION" backend
+            expected_be="$VERSION"
+          else
+            expected_be="${running_be:-$VERSION}"
+          fi
+          if [ "$frontend" = "true" ]; then
+            sh ops/deploy-release.sh "$VERSION" frontend
+            expected_fe="$VERSION"
+          else
+            expected_fe="${running_fe:-$VERSION}"
+          fi
+          echo "expected_be=$expected_be" >> "$GITHUB_OUTPUT"
+          echo "expected_fe=$expected_fe" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke tests (prod)
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          CONSOLE_URL: ${{ vars.CONSOLE_URL }}
+          VERSION_URL: ${{ vars.VERSION_URL }}
+        run: sh ops/smoke-test.sh "${{ steps.deploy.outputs.expected_be }}" "${{ steps.deploy.outputs.expected_fe }}"
+
+      - name: Environment checks (prod)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          CONSOLE_URL: ${{ vars.CONSOLE_URL }}
+          VERSION_URL: ${{ vars.VERSION_URL }}
+        run: |
+          sh ops/env-checks.sh prod \
+            "${{ steps.deploy.outputs.expected_be }}" \
+            "${{ steps.deploy.outputs.expected_fe }}" \
+            "env-check-report-prod-${{ needs.prepare.outputs.version }}.md"
+
+      - name: Upload prod report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: env-check-report-prod-${{ needs.prepare.outputs.version }}
+          path: env-check-report-prod-${{ needs.prepare.outputs.version }}.md
+          if-no-files-found: ignore
+
+      - name: Summary (prod)
+        if: always()
+        run: |
+          report="env-check-report-prod-${{ needs.prepare.outputs.version }}.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          fi
