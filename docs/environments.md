@@ -44,24 +44,24 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 
 ## Teil 2 – Umgebungsmatrix
 
-*(Hinweis: `[konzeptionell]` = heute noch nicht umgesetzt oder für TicTacTest nicht nötig; Rest wird in 324-2 / 324-3 umgesetzt.)*
+*(Status: `[umgesetzt]` = eingerichtet in 324-2; `[geplant 324-3]` = folgt bei Promotion/Hotfix; `[konzeptionell]` = mangels Datenbank/Mehrbenutzer-Betrieb nur als Regel festgehalten.)*
 
 | Kriterium | dev | staging | prod |
 |---|---|---|---|
-| Zweck | entwickeln, ausprobieren | Release vor `prod` testen und abnehmen | produktiver Spielbetrieb |
-| Wer benutzt die Umgebung? | Entwickler lokal | Entwickler / Tester / Pipeline | Spielerinnen und Spieler |
-| Wo läuft sie? | Devcontainer, lokal | AWS (bestehende Umgebung) | AWS (neu) |
-| Was wird deployt? | lokaler Build (`gradlew run`) | Release-Artefakte aus GitHub Release | dieselben unveränderten Release-Artefakte |
-| Was löst ein Deployment aus? | manuell lokal | automatisch bei Release-Tag `v*` | manuelle Promotion + Freigabe *(geplant in 324-3)* |
-| Debug-Ausgaben, Fehlermeldungen, Log-Level | alles sichtbar in der Konsole | Logs in `journald` / SSM zur Fehlersuche | keine Debug-Infos nach aussen, nur normale Betriebslogs `[konzeptionell]` |
+| Zweck | entwickeln, ausprobieren | Release vor `prod` testen und abnehmen `[umgesetzt]` | produktiver Spielbetrieb `[umgesetzt]` |
+| Wer benutzt die Umgebung? | Entwickler lokal | Entwickler / Tester / Pipeline `[umgesetzt]` | Spielerinnen und Spieler `[umgesetzt]` |
+| Wo läuft sie? | Devcontainer, lokal | AWS (`infra/envs/staging`) `[umgesetzt]` | AWS (`infra/envs/prod`) `[umgesetzt]` |
+| Was wird deployt? | lokaler Build (`gradlew run`) | Release-Artefakte aus GitHub Release `[umgesetzt]` | dieselben unveränderten Release-Artefakte `[umgesetzt]` |
+| Was löst ein Deployment aus? | manuell lokal | automatisch bei Release-Tag `v*` `[umgesetzt]` | manuelle Promotion + Freigabe `[geplant 324-3]` |
+| Debug-Ausgaben, Fehlermeldungen, Log-Level | alles sichtbar in der Konsole | Logs in `journald` / SSM zur Fehlersuche `[umgesetzt]` | keine Debug-Infos nach aussen, nur Betriebslogs `[konzeptionell]` |
 | Daten (falls Spielstände/Rangliste existieren würden) | Dummy-Daten lokal, dürfen weg, kein Backup `[konzeptionell]` | Testdaten, dürfen bei Rebuild weg, kein Backup `[konzeptionell]` | echte Spielstände, dürfen nicht verloren gehen, regelmässiges Backup `[konzeptionell]` |
-| Zugriff (App, Logs, SSH) | Entwickler voll lokal | Team auf App, Logs, SSM/SSH (`ssh_cidr`) | Spieler nur auf App (7681/7682); Admin über SSM; SSH auf `prod` geschlossen |
-| Grösse der Infrastruktur | lokaler Rechner | `t3.micro` (1 GB RAM), 1 EIP, 2 Buckets | `t3.micro` im Lab (per `instance_type` konfigurierbar), 1 EIP, 2 Buckets |
-| Darf die Umgebung jederzeit abgebaut werden? | ja | ja (danach neu aufbauen und deployen) | nein (Löschschutz aktiv; im Lab höchstens geplant stoppen wegen Budget) |
-| Woran erkennt man die Umgebung? | `127.0.0.1`, `version.txt` = `dev` | eigene `staging`-URL/IP, Tags `Environment=staging`, sichtbares Banner `STAGING` aus `config.js` | eigene `prod`-URL/IP (`-prod-`), Tags `Environment=prod`, kein Banner |
-| **SSH-Zugang** *(eigene Zeile)* | nicht nötig | offen für `ssh_cidr` | geschlossen (`allow_ssh = false`, nur SSM) |
-| **Wiederherstellung Frontend** *(eigene Zeile)* | lokal über Git | neu deployen reicht | S3-Versionierung aktiviert (`enable_frontend_versioning = true`) |
-| **Löschschutz EC2** *(eigene Zeile)* | nein | nein (`termination_protection = false`) | ja (`disable_api_termination = true`) |
+| Zugriff (App, Logs, SSH) | Entwickler voll lokal | Team auf App, Logs, SSM/SSH (`ssh_cidr`) `[umgesetzt]` | Spieler nur auf App (7681/7682); Admin über SSM; SSH auf `prod` geschlossen `[umgesetzt]` |
+| Grösse der Infrastruktur | lokaler Rechner | `t3.micro` (1 GB RAM), 1 EIP, 2 Buckets `[umgesetzt]` | `t3.micro` im Lab (per `instance_type` konfigurierbar), 1 EIP, 2 Buckets `[umgesetzt]` |
+| Darf die Umgebung jederzeit abgebaut werden? | ja | ja (danach neu aufbauen und deployen) `[umgesetzt]` | nein (Löschschutz aktiv; im Lab höchstens geplant stoppen wegen Budget) `[umgesetzt]` |
+| Woran erkennt man die Umgebung? | `127.0.0.1`, `version.txt` = `dev` | eigene `staging`-URL/IP, Tags `Environment=staging`, sichtbares Banner `STAGING` aus `config.js` `[umgesetzt]` | eigene `prod`-URL/IP (`-prod-`), Tags `Environment=prod`, kein Banner `[umgesetzt]` |
+| **SSH-Zugang** *(eigene Zeile)* | nicht nötig | offen für `ssh_cidr` `[umgesetzt]` | geschlossen (`allow_ssh = false`, nur SSM) `[umgesetzt]` |
+| **Wiederherstellung Frontend** *(eigene Zeile)* | lokal über Git | neu deployen reicht `[umgesetzt]` | S3-Versionierung aktiviert (`enable_frontend_versioning = true`) `[umgesetzt]` |
+| **Löschschutz EC2** *(eigene Zeile)* | nein | nein (`termination_protection = false`) `[umgesetzt]` | ja (`disable_api_termination = true`) `[umgesetzt]` |
 
 **Vergleich mit anderer Gruppe:** Übereinstimmung bei SSH-Sperre auf `prod`, getrenntem State und sichtbarem `STAGING`-Hinweis aus `config.js`; Unterschiede lagen bei `t3.micro` (beide gleich gross wegen Dev/Prod-Parity und Lab-Budget) statt grösserer `prod`-Instanz.
 
@@ -69,9 +69,9 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 
 - **Muss gleich sein:** Die Release-Artefakte (`jar`, `webconsole.zip`, `frontend.zip`), Betriebssystem (Amazon Linux 2023), Java-Version (Corretto 25), `ttyd` 1.7.7, `systemd`-Unit, Ports (`7681`, `7682`) und das OpenTofu-Modul.
 - **Muss/darf anders sein:**
-  - Elastic IP, Instanz-ID, Bucket-Namen und `Environment`-Tags → kommen aus der **Infrastruktur** (OpenTofu).
-  - `consoleUrl` und `versionUrl` in `config.js` (und später GitHub Environment Variables) → kommen aus der **Konfiguration**, nicht aus dem Artefakt.
-- **Verwechslung vermeiden:** Eigene Verzeichnisse für OpenTofu (`infra/envs/staging` vs. `infra/envs/prod`), deutliche Bucket-Namen (`-prod-`), eigene AWS-Tags und später getrennte GitHub Environments mit Freigabe-Regel für `prod`.
+  - Elastic IP, Instanz-ID, Bucket-Namen, `Environment`-Tags, SSH-Regel (`allow_ssh`), S3-Versionierung (`enable_frontend_versioning`) und EC2-Löschschutz (`termination_protection`) → kommen aus der **Infrastruktur** (OpenTofu).
+  - `consoleUrl`, `versionUrl` und `environment` (`STAGING`-Banner) in `config.js` sowie die jeweiligen GitHub Environment Variables → kommen aus der **Konfiguration**, nicht aus dem Artefakt.
+- **Verwechslung vermeiden:** Eigene Verzeichnisse für OpenTofu (`infra/envs/staging` vs. `infra/envs/prod`), deutliche Bucket-Namen (`-prod-`), sichtbares `STAGING`-Banner aus `config.js`, eigene AWS-Tags sowie getrennte GitHub Environments (Freigabe-Regel für `prod` folgt in 324-3).
 
 ---
 
@@ -118,10 +118,12 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 ```mermaid
 gitGraph
   commit id: "base" tag: "v1.2.0"
+  branch hotfix/v1.2.1
+  checkout main
   commit id: "feature 1.3" tag: "v1.3.0"
   commit id: "wip 1.4"
-  branch hotfix/v1.2.1
-  commit id: "hotfix crash (ab v1.2.0)" tag: "v1.2.1"
+  checkout hotfix/v1.2.1
+  commit id: "hotfix crash" tag: "v1.2.1"
   checkout main
   merge hotfix/v1.2.1 id: "fix zurueck nach main"
   commit id: "next release" tag: "v1.4.0"
@@ -247,7 +249,8 @@ Vergleich von zwei Ansätzen:
 - `.github/workflows/env-check.yml` (`workflow_dispatch`) zeigt ohne Secrets getrennte Werte pro Environment:
   - `staging`: [Run 48280502361](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280502361) (`INSTANCE_ID=i-08137a523d3c64711`, `VERSION_URL=http://184.34.42.202:7682/version`)
   - `prod`: [Run 48280510145](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280510145) (`INSTANCE_ID=i-01b819a8e72d29d30`, `VERSION_URL=http://32.187.27.199:7682/version`)
-  - Release & Staging-Deploy `v1.7.0`: [Release 48280497525](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280497525), [Deploy 48280497305](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280497305) → `staging` auf `1.7.0`, `prod` blieb auf `1.5.0`.
+  - Release & Staging-Deploy `v1.7.0`: [Release 48280497525](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280497525), [Deploy 48280497305](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48280497305) → `staging` automatisch auf `1.7.0`, `prod` blieb zunächst auf `1.5.0`.
+  - Manueller `prod`-Deploy: `sh ops/deploy-release.sh 1.7.0 both prod` → beide Umgebungen laufen auf `1.7.0` (`staging` mit `STAGING`-Banner, `prod` ohne Banner).
 
 ### Teil 5 – Unterschiede zwischen `staging` und `prod`
 

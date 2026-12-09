@@ -236,11 +236,11 @@ Ein manueller Lauf deployt beide Teile einer schon veröffentlichten Version. Da
 
 ## Umgebungen
 
-Es gibt eine Umgebung. `tofu apply`, der SSH-Schlüssel und das Eintragen der Lab-Secrets bleiben manuell. Der Deploy eines Releases ist der automatische Teil.
+Seit Auftrag 324-1/324-2 gibt es neben `dev` (lokal) zwei getrennte Cloud-Umgebungen (`staging` und `prod`), aufgebaut aus demselben OpenTofu-Modul `infra/modules/tictactest` mit getrennten States in `infra/envs/staging/` und `infra/envs/prod/` (siehe [Umgebungskonzept](environments.md)).
 
-Dieselbe Konfiguration dreimal hiesse: ein Name pro Umgebung an Buckets, Instanz und Security Group, und getrennte Variables. Gleich bleiben AMI, Instanztyp, Ports, die Unit und der Deploy-Ablauf. Unterschiedlich sind IP, Instanz-ID, Bucket-Namen und die `config.js`.
+Gleich bleiben AMI, Instanztyp (`instance_type` pro Umgebung konfigurierbar), Ports `7681`/`7682`, `tictactest.service` und der Deploy-Ablauf (`ops/deploy-release.sh`). Unterschiedlich sind IP, Instanz-ID, Bucket-Namen, `config.js` (inkl. `environment` für das `STAGING`-Banner), sowie die Härtung auf `prod` (`allow_ssh = false`, S3-Versionierung, `disable_api_termination = true`).
 
-Ein Release wird einmal gebaut. Dieselben drei Assets gehen nach dev, dann staging, dann prod. Ein neuer Build pro Umgebung könnte ein anderes Jar ausliefern als das, das den Test bestanden hat. Dev startet bei einem Tag. Staging und prod starten von Hand, prod erst nach einer Required Reviewer-Regel auf der GitHub-Environment. Vor prod muss die Versionsprüfung in staging grün sein. Die Änderungserkennung gilt gegen den letzten Tag, nicht gegen den Stand einer Umgebung. Hinkt prod hinterher, deployt man dort die gewünschte Version vollständig von Hand, nicht nur den Unterschied zum letzten Tag.
+Ein Release wird einmal gebaut (`build once, deploy many`). Ein Tag `v*` deployt automatisch nach `environment: staging`; `prod` folgt erst nach Abnahme und manueller Promotion (Auftrag 324-3). Die Änderungserkennung gilt gegen den letzten Tag, nicht gegen den Stand einer Umgebung. Hinkt `prod` hinterher, deployt man dort die gewünschte Version vollständig von Hand (`both`), nicht nur den Unterschied zum letzten Tag.
 
 ## Nachweise
 
