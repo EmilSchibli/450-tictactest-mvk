@@ -1,0 +1,200 @@
+# Umgebungen (dev, staging, prod)
+
+Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324-2), Promotion/Hotfix (324-3) und die Promotion-Bedingungen im [Testkonzept](testkonzept.md) (450-1).
+
+## Teil 1 – Wozu mehrere Umgebungen?
+
+1. **Was gehört zu unserer AWS-Umgebung?**
+   - **Infrastruktur:** EC2-Instanz (`t3.micro`, Amazon Linux 2023), Elastic IP, Security Group, Artefakt-Bucket (privat), Frontend-Bucket (öffentlich), Default-VPC mit Route ins Internet, `LabInstanceProfile`.
+   - **Konfiguration:** `config.js` im Website-Bucket, `tictactest.service`, `fetch.sh` (Bucket und Region), `s3://.../current`, `terraform.tfvars` und die GitHub Variables.
+   - **Artefakt:** Die drei Dateien aus dem GitHub Release (`tictactest-X.Y.Z.jar`, `tictactest-webconsole-X.Y.Z.zip`, `tictactest-frontend-X.Y.Z.zip`).
+   - **Daten:** Heute keine Spielstände, nur Logs (`journald`) und `current` in S3. Später wären hier z. B. Spielstände oder Ranglisten.
+   - **Personen:** Entwickler (AWS, OpenTofu, GitHub, SSM/SSH), Tester auf `staging`, Spieler auf `prod`.
+
+2. **Welche Probleme aus den Web-App-Aufträgen hätte eine zweite Umgebung verhindert – und welche nicht?**
+   - **Verhindert:** Der kaputte Release `v1.6.0` (Startskript brach ab, Port 7682 war über 2 Minuten weg) wäre auf `staging` aufgefallen, `prod` wäre auf `1.5.0` weitergelaufen. Auch der Rollback-Bug bei `v1.2.0` (`aws s3 sync` übersprang `version.txt`) hätte sich auf `staging` testen lassen.
+   - **Nicht verhindert:** Abgelaufene AWS-Lab-Session (`voc-cancel-cred`), weil sie das ganze Konto betrifft. Ausserdem Fehler in einer eigenen `prod`-Konfiguration oder RAM-Probleme bei vielen Spielern gleichzeitig auf `t3.micro`.
+
+3. **Warum reicht lokal / Devcontainer nicht?**
+   Lokal läuft alles auf `127.0.0.1` ohne `systemd`, ohne S3-Website, ohne Security Groups, ohne SSM-Neustart und mit mehr RAM als 1 GB. Fehler in diesem Zusammenspiel merkt man erst in AWS.
+
+4. **Warum testet man nicht direkt auf prod?**
+   Jeder Neustart von `tictactest.service` bricht laufende Partien ab. Ein kaputtes Release trifft sofort alle Spieler, und man kann keine Rollbacks oder `tofu destroy` gefahrlos ausprobieren.
+
+5. **Wer arbeitet wo und wer bemerkt Fehler?**
+   - `dev`: Entwickler lokal, bemerkt Fehler direkt selbst.
+   - `staging`: Entwickler / Tester und Pipeline, Fehler fallen vor dem Go-Live auf.
+   - `prod`: Spielerinnen und Spieler – Fehler fallen dort den Nutzenden auf (oder über HTTP-Checks).
+
+6. **Was wird komplizierter?**
+   - Zwei laufende Instanzen brauchen doppelt so viel Lab-Budget.
+   - Mehr Konfiguration (IPs, Instanz-IDs, Buckets) und Risiko, etwas zu verwechseln.
+   - Getrennte OpenTofu-States nötig; geteilte Ressourcen dürfen beim Abbau von `staging` nicht `prod` stören.
+   - Auf `staging` und `prod` laufen oft unterschiedliche Versionen gleichzeitig (z. B. bei abgelehnten Releases oder Hotfixes).
+
+7. **Wann genügt eine einzige Umgebung?**
+   Bei kleinen Prototypen, lokalen Tools oder privaten Übungsseiten ohne echte Nutzende, wo ein Ausfall egal ist.
+
+### Plenum
+
+- *TODO: Ergebnisse aus dem Klassen-Plenum noch ergänzen (war letztes Mal krank).*
+- Eigene 3 Hauptgründe: Schutz der Spieler auf `prod`, produktionsnahes Testen in AWS, sicheres Üben von Deploys/Rollbacks.
+- 1 Sache, die komplizierter wird: Mehrere Versionen und States sauber auseinanderhalten.
+
+---
+
+## Teil 2 – Umgebungsmatrix
+
+*(Hinweis: `[konzeptionell]` = heute noch nicht umgesetzt oder für TicTacTest nicht nötig; Rest wird in 324-2 / 324-3 umgesetzt.)*
+
+| Kriterium | dev | staging | prod |
+|---|---|---|---|
+| Zweck | entwickeln, ausprobieren | Release vor `prod` testen und abnehmen | produktiver Spielbetrieb |
+| Wer benutzt die Umgebung? | Entwickler lokal | Entwickler / Tester / Pipeline | Spielerinnen und Spieler |
+| Wo läuft sie? | Devcontainer, lokal | AWS (bestehende Umgebung) | AWS (neu) |
+| Was wird deployt? | lokaler Build (`gradlew run`) | Release-Artefakte aus GitHub Release | dieselben unveränderten Release-Artefakte |
+| Was löst ein Deployment aus? | manuell lokal | automatisch bei Release-Tag `v*` | manuelle Promotion + Freigabe *(geplant in 324-3)* |
+| Debug-Ausgaben, Fehlermeldungen, Log-Level | alles sichtbar in der Konsole | Logs in `journald` / SSM zur Fehlersuche | keine Debug-Infos nach aussen, nur normale Betriebslogs `[konzeptionell]` |
+| Daten (falls Spielstände/Rangliste existieren würden) | Dummy-Daten lokal, dürfen weg, kein Backup `[konzeptionell]` | Testdaten, dürfen bei Rebuild weg, kein Backup `[konzeptionell]` | echte Spielstände, dürfen nicht verloren gehen, regelmässiges Backup `[konzeptionell]` |
+| Zugriff (App, Logs, SSH) | Entwickler voll lokal | Team auf App, Logs, SSM/SSH (`ssh_cidr`) | Spieler nur auf App (7681/7682); Admin über SSM; SSH auf `prod` idealerweise aus `[konzeptionell]` |
+| Grösse der Infrastruktur | lokaler Rechner | `t3.micro` (1 GB RAM), 1 EIP, 2 Buckets | `t3.micro` im Lab (echter Betrieb grösser skalierbar), 1 EIP, 2 Buckets |
+| Darf die Umgebung jederzeit abgebaut werden? | ja | ja (danach neu aufbauen und deployen) | nein (höchstens geplant stoppen wegen Lab-Budget) |
+| Woran erkennt man die Umgebung? | `127.0.0.1`, `version.txt` = `dev` | eigene `staging`-URL/IP, Tags `Environment=staging` (Banner über `config.js` wäre sinnvoll `[konzeptionell]`) | eigene `prod`-URL/IP (`-prod-`), Tags `Environment=prod` |
+| **SSH-Zugang** *(eigene Zeile)* | nicht nötig | offen für `ssh_cidr` | möglichst zu / nur SSM `[konzeptionell]` |
+| **Wiederherstellung Frontend** *(eigene Zeile)* | lokal über Git | neu deployen reicht | S3-Versionierung sinnvoll `[konzeptionell]` |
+
+**Vergleich mit anderer Gruppe:** *TODO: Matrix noch mit einer anderen Gruppe vergleichen.*
+
+### Was muss auf `staging` und `prod` gleich sein – und was darf anders sein?
+
+- **Muss gleich sein:** Die Release-Artefakte (`jar`, `webconsole.zip`, `frontend.zip`), Betriebssystem (Amazon Linux 2023), Java-Version (Corretto 25), `ttyd` 1.7.7, `systemd`-Unit, Ports (`7681`, `7682`) und das OpenTofu-Modul.
+- **Muss/darf anders sein:**
+  - Elastic IP, Instanz-ID, Bucket-Namen und `Environment`-Tags → kommen aus der **Infrastruktur** (OpenTofu).
+  - `consoleUrl` und `versionUrl` in `config.js` (und später GitHub Environment Variables) → kommen aus der **Konfiguration**, nicht aus dem Artefakt.
+- **Verwechslung vermeiden:** Eigene Verzeichnisse für OpenTofu (`infra/envs/staging` vs. `infra/envs/prod`), deutliche Bucket-Namen (`-prod-`), eigene AWS-Tags und später getrennte GitHub Environments mit Freigabe-Regel für `prod`.
+
+---
+
+## Teil 3 – Szenarien
+
+### Szenario A – Normale Promotion (`v1.2.0` → `v1.3.0`)
+
+| Schritt | main | dev | staging | prod |
+|---|---|---|---|---|
+| Ausgangslage | `v1.2.0` + 3 Commits | lokal | `v1.2.0` | `v1.2.0` |
+| CI grün (**Entscheidungspunkt 1**) | `v1.2.0` + 3 Commits | lokal | `v1.2.0` | `v1.2.0` |
+| Tag `v1.3.0` → Release baut Assets (**Entscheidungspunkt 2**) | `v1.3.0` | lokal | `v1.2.0` | `v1.2.0` |
+| Deploy nach `staging` | `v1.3.0` | lokal | `v1.3.0` | `v1.2.0` |
+| Abnahme auf `staging` (**Entscheidungspunkt 3**) | `v1.3.0` | lokal | `v1.3.0` (ok) | `v1.2.0` |
+| Promotion nach `prod` | `v1.3.0` | lokal | `v1.3.0` | `v1.3.0` |
+
+- **Artefakt:** Die drei Dateien des Releases `v1.3.0`. Für `prod` wird **nicht** neu gebaut (*build once, deploy many*), damit genau das getestete Jar/Zip auf `prod` landet.
+- **Auslöser:** `staging` automatisch bei Tag `v*`; `prod` manuell nach Freigabe.
+- **Entscheidungspunkte:** (1) CI/Tests vor Tag, (2) Release-Checks beim Tag, (3) Abnahme auf `staging` vor Promotion nach `prod` (Details dazu folgen in Auftrag 450-1 im [Testkonzept](testkonzept.md)).
+
+### Szenario B – Abgelehnter Release (`v1.3.0` abgelehnt, `v1.4.0` ok)
+
+| Schritt | main | dev | staging | prod |
+|---|---|---|---|---|
+| Ausgangslage | `v1.2.0` | lokal | `v1.2.0` | `v1.2.0` |
+| `v1.3.0` (nur Backend) auf `staging` → fällt durch | `v1.3.0` | lokal | `v1.3.0` (abgelehnt) | `v1.2.0` |
+| Fix + Frontend-Änderung → `v1.4.0` auf `staging` → ok | `v1.4.0` | lokal | `v1.4.0` (ok) | `v1.2.0` |
+| Promotion `v1.4.0` nach `prod` | `v1.4.0` | lokal | `v1.4.0` | `v1.4.0` (beides) |
+
+- Nach `prod` muss **beides** (Backend und Frontend) deployt werden, weil `prod` noch auf `v1.2.0` ist und die Backend-Änderungen aus `v1.3.0` nie bekommen hat.
+- Der Vergleich aus Auftrag 3 (`ops/release-changes.sh` gegen den letzten Git-Tag) funktioniert hier nicht mehr richtig, weil `v1.4.0` gegen `v1.3.0` verglichen wird statt gegen den echten Stand von `prod` (`v1.2.0`). Künftig muss gegen die **laufende Version der Zielumgebung** verglichen werden (oder bei Promotion nach `prod` einfach immer beides deployen).
+
+### Szenario C – Hotfix (`prod` = `v1.2.0`, `staging` = `v1.3.0`, `main` hat Commits für `v1.4.0`)
+
+| Schritt | main | hotfix/v1.2.1 | dev | staging | prod |
+|---|---|---|---|---|---|
+| Fehler auf `prod` gemeldet | `v1.3.0` + WIP `1.4` | – | lokal | `v1.3.0` | `v1.2.0` (defekt) |
+| Branch ab `v1.2.0`, Fix bauen | `v1.3.0` + WIP `1.4` | Fix | `hotfix/v1.2.1` | `v1.3.0` | `v1.2.0` (defekt) |
+| Tag `v1.2.1` → Release bauen & auf `staging` testen | `v1.3.0` + WIP `1.4` | `v1.2.1` | lokal | `v1.2.1` (Test) | `v1.2.0` (defekt) |
+| Promotion `v1.2.1` nach `prod` | `v1.3.0` + WIP `1.4` | `v1.2.1` | lokal | `v1.2.1` | `v1.2.1` (ok) |
+| Fix zurück nach `main` mergen/cherry-picken | `v1.3.0` + WIP + Fix | gelöscht | lokal | `v1.2.1` | `v1.2.1` |
+| Neuer Release mit Fix (`v1.3.1` / `v1.4.0`) auf `staging` | `v1.3.1` | – | lokal | `v1.3.1` | `v1.2.1` |
+
+```mermaid
+gitGraph
+  commit id: "base" tag: "v1.2.0"
+  commit id: "feature 1.3" tag: "v1.3.0"
+  commit id: "wip 1.4"
+  branch hotfix/v1.2.1
+  commit id: "hotfix crash (ab v1.2.0)" tag: "v1.2.1"
+  checkout main
+  merge hotfix/v1.2.1 id: "fix zurueck nach main"
+  commit id: "next release" tag: "v1.4.0"
+```
+
+1. **Ausgangsstand:** Vom Tag `v1.2.0` (`git checkout -b hotfix/v1.2.1 v1.2.0`). Committet man direkt auf `main`, gehen `v1.3.0` und unfertige `v1.4.0`-Commits ungewollt mit nach `prod`.
+2. **Version & Tag:** `v1.2.1` (Patch +1), getaggt auf dem Hotfix-Branch.
+3. **Wo testen?** `staging` kurzfristig für `v1.2.1` nutzen und danach wieder mit dem neuen Release (inkl. Fix) bespielen. Alternative wäre eine dritte temporäre Umgebung (kostet mehr Zeit/Budget) oder direkt nach `prod` (zu riskant).
+4. **Zurück nach `main`:** Per Merge-PR oder `git cherry-pick`. Vergisst man es, kommt der Fehler beim nächsten Release wieder zurück.
+5. **Was passiert mit `v1.3.0`?** Darf ohne den Fix **nicht** nach `prod`. Es braucht einen neuen Release mit dem Fix (`v1.3.1` oder `v1.4.0`).
+6. **Vermutungen, was heute bricht, wenn der Tag nicht auf `main` liegt (wird in 324-3 geprüft):**
+   - `release.yml` prüft `git merge-base --is-ancestor "$GITHUB_SHA" origin/main` → schlägt auf einem Hotfix-Branch fehl.
+   - `CHANGELOG.md` kann Merge-Konflikte geben beim Zurückführen nach `main`.
+   - `ops/release-changes.sh` (`git describe`) vergleicht evtl. mit dem falschen Vorgänger-Tag.
+   - GitHub setzt den neuen Release automatisch als *Latest*, auch wenn `v1.3.0` eigentlich neuer ist.
+
+**Vergleich zweier Vorgehen:**
+- *Hotfix-Branch (`hotfix/v1.2.1`) + Merge/Cherry-Pick nach `main`:* Hält unfertigen Code von `prod` fern, braucht aber Anpassung im Release-Workflow.
+- *Trunk-Based / Fix-Forward direkt auf `main`:* Einfacher in Git, klappt aber nur, wenn `main` immer auslieferbar ist (z. B. mit Feature Flags).
+- **Entscheid:** Hotfix-Branch ab `prod`-Tag mit Rückführung nach `main`, weil `main` bei uns unfertige Änderungen haben kann.
+
+### Szenario D – Rollback oder Hotfix? (`v1.4.0` auf `prod` defekt)
+
+| Schritt | main | dev | staging | prod |
+|---|---|---|---|---|
+| Fehler nach Promotion `v1.4.0` | `v1.4.0` | lokal | `v1.4.0` | `v1.4.0` (defekt) |
+| Rollback auf `v1.3.1` | `v1.4.0` | lokal | `v1.4.0` | `v1.3.1` (stabil) |
+| Fix bauen → `v1.4.1` über `staging` nach `prod` | `v1.4.1` | lokal | `v1.4.1` | `v1.4.1` (ok) |
+
+- **Rollback** reicht, wenn `v1.3.x` stabil war und der Bug erst in `v1.4.0` kam. **Hotfix** braucht es, wenn der Bug schon in `v1.3.x` war oder ein Rollback nicht geht.
+- **Rollback ist schneller** (ca. 1–2 Minuten, nur altes Artefakt wieder ausrollen) und weniger riskant als unter Zeitdruck neuen Code zu schreiben.
+- **Technisch:** Vorhandene Assets von `v1.3.x` manuell mit `both` deployen (ohne Neubau, Änderungserkennung überspringen, `touch` vor `aws s3 sync` wegen gleicher Dateigrösse, `config.js` behalten).
+- **Mit Spielständen / geändertem Datenformat:** Dann reicht ein App-Rollback allein nicht, weil `v1.3.x` das neue Format nicht lesen könnte. Man müsste Datenformate rückwärtskompatibel ändern (erst neues Format unterstützen, später altes entfernen) oder ein Backup zurückspielen.
+
+---
+
+## Teil 4 – Verbindlicher Ablauf
+
+### Promotion-Ablauf
+
+```mermaid
+flowchart LR
+  dev[dev lokal] -->|push / PR| ci{Entscheidungspunkt 1: CI}
+  ci -->|grün| tag[Tag vX.Y.Z auf main]
+  tag --> rel{Entscheidungspunkt 2: Release}
+  rel -->|jar + zips| stg[Deploy nach staging]
+  stg --> qa{Entscheidungspunkt 3: Abnahme}
+  qa -->|freigegeben| prod[Promotion nach prod]
+```
+
+### Branching und Tagging
+
+- Normale Releases werden auf `main` als `vX.Y.Z` getaggt und einmal gebaut.
+- Hotfix-Branches heissen `hotfix/vX.Y.Z` und zweigen vom aktuellen `prod`-Tag ab.
+- Nach dem Hotfix-Deploy auf `prod` wird der Fix per PR/Cherry-Pick nach `main` zurückgeführt.
+
+### Hotfix-Weg
+
+```mermaid
+flowchart TD
+  err[Fehler auf prod] --> hb[Branch hotfix/vX.Y.Z+1 ab prod-Tag]
+  hb --> fix[Fix lokal testen]
+  fix --> tag[Tag vX.Y.Z+1 -> Release bauen]
+  tag --> stg[Auf staging prüfen]
+  stg --> prod[Deploy auf prod]
+  prod --> back[Fix zurück nach main]
+  back --> restg[Staging wieder auf regulären Release]
+```
+
+### Rollback
+
+- Bei Problemen nach einer Promotion sofort manuell den letzten stabilen Tag (`vX.Y.Z`) mit `both` neu deployen (ohne Neubau).
+
+### Promotion-Bedingungen
+
+Welche Tests und Quality Gates an den Entscheidungspunkten gelten, wird im [Testkonzept](testkonzept.md) (Auftrag 450-1) festgehalten.

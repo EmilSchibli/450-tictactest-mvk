@@ -48,3 +48,7 @@ PIT (Pitest 1.30.1) verändert den Bytecode der Klassen `ch.bbw.m450.tictactoe.*
 `TicTacToeMain.main` startet nur `HumanPlayer` gegen `GreedyPlayer` und wartet auf die Konsole. Die Partie selbst steckt in `play` und ist getestet. `BoardFixtures` und `BoardTestHelper` liegen im Testordner und sind keine Produktklassen.
 
 Lokal: `.\gradlew.bat test`, danach `.\gradlew.bat jacocoTestReport` und `.\gradlew.bat pitest`.
+
+## Umgebungen
+
+Die Entscheidungspunkte für `dev → staging → prod` stehen in [environments.md](environments.md). Die genauen Promotion-Bedingungen werden in Auftrag 450-1 ergänzt.
