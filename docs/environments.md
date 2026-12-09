@@ -198,3 +198,48 @@ flowchart TD
 ### Promotion-Bedingungen
 
 Welche Tests und Quality Gates an den Entscheidungspunkten gelten, wird im [Testkonzept](testkonzept.md) (Auftrag 450-1) festgehalten.
+
+
+---
+
+## Auftrag 324-2 – OpenTofu für `staging` und `prod` (Stand: Teil 1–3)
+
+### Teil 1 – Ansatz wählen
+
+Vergleich von zwei Ansätzen:
+
+- **Modul + ein Verzeichnis pro Umgebung (`infra/modules/tictactest`, `infra/envs/staging`, `infra/envs/prod`):**
+  - *Versehentliches `tofu destroy`:* Trifft immer nur die Umgebung im gewählten Verzeichnis; der State der anderen Umgebung liegt getrennt daneben.
+  - *Übernahme der bestehenden Umgebung:* State nach `infra/envs/staging/` kopieren und Ressourcen per `moved`-Blöcken (`moved.tf`) ins Modul verschieben.
+- **OpenTofu Workspaces (`tofu workspace select staging|prod`):**
+  - *Versehentliches `tofu destroy`:* Hohes Risiko, wenn man vergisst den Workspace zu wechseln (`prod` statt `staging`).
+  - *Übernahme:* State liegt anfangs im Workspace `default` und muss ohnehin umbenannt/verschoben werden.
+
+**Entscheid:** Modul + eigenes Verzeichnis pro Umgebung (`infra/envs/staging` und `infra/envs/prod`), weil die Trennung der States am sichersten ist und man sofort sieht, in welcher Umgebung man arbeitet.
+
+### Teil 2 – Bestehende Umgebung wird `staging`
+
+- Zuerst Backup von `infra/terraform.tfstate` ausserhalb vom Repo erstellt.
+- Bestehende Ressourcen nach `infra/modules/tictactest` ausgelagert und State nach `infra/envs/staging/terraform.tfstate` kopiert.
+- `aws_route.public` per `tofu -chdir=infra/envs/staging state rm aws_route.public` aus dem State gelöst (damit `tofu destroy` auf `staging` nicht die geteilte Default-VPC-Route für `prod` löscht) und durch `terraform_data.ensure_public_route` (nur bei `create`) ersetzt.
+- Übrige 11 Ressourcen über `infra/envs/staging/moved.tf` ins Modul verschoben.
+- `tofu plan` zeigte **0 Zerstörungen** (`1 to add, 4 to change, 0 to destroy`):
+  - `aws_instance.web` (`i-03ef3920bdfaa4b41`): `ignore_changes = [ami]` verhinderte einen Neuaufbau wegen neuerem AL2023-AMI; nur Tags (`Name=tictactest-staging`, `Environment=staging`) wurden angepasst.
+  - `aws_security_group.web` und `aws_eip.web`: nur Tags in-place angepasst (`security_group_name_prefix = "tictactest-"` blieb gleich).
+  - S3-Buckets: `bucket_env_suffix = ""` behielt die bestehenden Namen, damit die `frontend_url` gleich blieb.
+- Nach `tofu apply` blieb `staging` ohne Unterbruch unter `16.146.174.142` auf `1.5.0` erreichbar.
+
+### Teil 3 – `prod` aufbauen und Isolation prüfen
+
+- `prod` mit demselben Modul über `tofu -chdir=infra/envs/prod init && apply` aufgebaut (getrennter State, Suffix `-prod`, Tags `Environment=prod`).
+- `prod`-Outputs: Instanz `i-01b819a8e72d29d30`, Elastic IP `32.187.27.199`, Buckets `tictactest-artifacts-prod-944243916503` und `tictactest-frontend-prod-944243916503`.
+- Release `1.5.0` von Hand auf `prod` deployt (`sh ops/deploy-release.sh 1.5.0 both prod`).
+- **Isolationsnachweis:**
+  1. `tofu -chdir=infra/envs/staging destroy` hat alle 12 `staging`-Ressourcen entfernt.
+  2. Während `staging` abgebaut war, antwortete `prod` weiter mit Backend `1.5.0` (`http://32.187.27.199:7682/version`), Frontend `1.5.0` und HTTP `200` auf Port `7681`.
+  3. `tofu -chdir=infra/envs/staging apply` hat `staging` neu aufgebaut (`i-08137a523d3c64711`, Elastic IP `184.34.42.202`) und `sh ops/deploy-release.sh 1.5.0 both staging` hat `1.5.0` wieder auf `staging` deployt.
+
+### Offene Punkte (noch zu erledigen)
+
+- **Teil 4 (GitHub Environments):** `staging` und `prod` als GitHub Environments anlegen, Variables pro Environment setzen, `deploy.yml` auf `environment: staging` umstellen, `env-check`-Workflow testen und Secrets-Konzept in [deployment.md](deployment.md) ergänzen.
+- **Teil 5 (optional):** Unterschiede zwischen `staging` und `prod` (z. B. SSH auf `prod` zu, `STAGING`-Banner über `config.js`) noch offen.
