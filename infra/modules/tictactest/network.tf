@@ -1,3 +1,4 @@
+# Default-VPC
 data "aws_vpc" "default" {
   default = true
 }
@@ -18,8 +19,7 @@ data "aws_route_table" "main" {
   }
 }
 
-# Die Default-Route 0.0.0.0/0 wird von staging und prod geteilt und darf bei
-# tofu destroy auf staging nicht fuer prod geloescht werden.
+# Internet-Route (geteilt)
 resource "terraform_data" "ensure_public_route" {
   input = {
     route_table_id = data.aws_route_table.main.id
@@ -46,6 +46,7 @@ data "aws_subnets" "default" {
   }
 }
 
+# Firewall
 resource "aws_security_group" "web" {
   name_prefix = coalesce(var.security_group_name_prefix, "tictactest-${var.environment}-")
   description = var.allow_ssh ? "SSH nur von der eigenen Adresse, Spiel und Version aus dem Browser" : "Nur Spiel und Version aus dem Browser (kein SSH)"
@@ -104,6 +105,7 @@ resource "aws_security_group" "web" {
   }
 }
 
+# Feste IP
 resource "aws_eip" "web" {
   domain = "vpc"
 

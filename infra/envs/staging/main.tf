@@ -13,6 +13,7 @@ provider "aws" {
   region = var.aws_region
 }
 
+# Staging-Umgebung
 module "tictactest" {
   source = "../../modules/tictactest"
 

@@ -2,11 +2,13 @@ const config = window.TICTACTEST_CONFIG;
 const status = document.getElementById("status");
 const envBanner = document.getElementById("env-banner");
 
+// Umgebungs-Banner
 if (config && config.environment && config.environment !== "prod") {
 	envBanner.textContent = config.environment.toUpperCase() + " – Testumgebung";
 	envBanner.hidden = false;
 }
 
+// Terminal & Backend-Version
 if (!config || !config.consoleUrl || !config.versionUrl) {
 	status.textContent = "config.js legt consoleUrl und versionUrl nicht fest.";
 } else {
@@ -26,6 +28,7 @@ if (!config || !config.consoleUrl || !config.versionUrl) {
 		});
 }
 
+// Frontend-Version
 fetch("version.txt")
 	.then(function (response) {
 		if (!response.ok) {

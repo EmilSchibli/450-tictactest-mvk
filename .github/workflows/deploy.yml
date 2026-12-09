@@ -19,6 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Änderungen prüfen
   changes:
     name: Changes
     runs-on: ubuntu-24.04
@@ -89,6 +90,7 @@ jobs:
           echo "::error::release assets for $VERSION were not published" >&2
           exit 1
 
+  # Backend (staging)
   backend:
     name: Backend (staging)
     needs: changes
@@ -124,6 +126,7 @@ jobs:
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
         run: sh ops/deploy-release.sh "${{ needs.changes.outputs.version }}" backend
 
+  # Frontend (staging)
   frontend:
     name: Frontend (staging)
     needs: changes

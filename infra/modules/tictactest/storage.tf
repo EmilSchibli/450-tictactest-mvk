@@ -1,3 +1,4 @@
+# Bucket-Namen
 data "aws_caller_identity" "current" {}
 
 locals {
@@ -5,6 +6,7 @@ locals {
   frontend_bucket = "tictactest-frontend${var.bucket_env_suffix}-${data.aws_caller_identity.current.account_id}"
 }
 
+# Buckets anlegen
 resource "terraform_data" "artifact_bucket" {
   input = local.artifact_bucket
 
@@ -37,6 +39,7 @@ resource "terraform_data" "frontend_bucket" {
   }
 }
 
+# Zugriffsschutz
 resource "aws_s3_bucket_public_access_block" "artifacts" {
   bucket                  = local.artifact_bucket
   block_public_acls       = true
@@ -57,6 +60,7 @@ resource "aws_s3_bucket_public_access_block" "frontend" {
   depends_on = [terraform_data.frontend_bucket]
 }
 
+# Versionierung
 resource "aws_s3_bucket_versioning" "frontend" {
   count  = var.enable_frontend_versioning ? 1 : 0
   bucket = local.frontend_bucket
@@ -68,6 +72,7 @@ resource "aws_s3_bucket_versioning" "frontend" {
   depends_on = [terraform_data.frontend_bucket]
 }
 
+# Website
 resource "aws_s3_bucket_website_configuration" "frontend" {
   bucket = local.frontend_bucket
 
@@ -94,6 +99,7 @@ resource "aws_s3_bucket_policy" "frontend" {
   depends_on = [aws_s3_bucket_public_access_block.frontend]
 }
 
+# Frontend-Config
 resource "aws_s3_object" "config" {
   bucket       = local.frontend_bucket
   key          = "config.js"

@@ -16,6 +16,7 @@ permissions:
   contents: read
 
 jobs:
+  # Variablen anzeigen
   show-env-vars:
     name: Show Environment Variables (${{ inputs.environment }})
     runs-on: ubuntu-24.04

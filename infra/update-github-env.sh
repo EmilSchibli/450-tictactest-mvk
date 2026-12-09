@@ -1,7 +1,5 @@
 #!/bin/sh
-# Uebernimmt alle OpenTofu-Outputs einer Umgebung (staging oder prod)
-# als GitHub Environment Variables mit einheitlichen Namen.
-# Nutzung: sh infra/update-github-env.sh staging
+# Outputs nach GitHub Environment
 set -eu
 
 env_name=${1:?usage: update-github-env.sh <staging|prod>}
@@ -21,6 +19,7 @@ if [ ! -d "$env_dir" ]; then
 	exit 1
 fi
 
+# Environment anlegen
 gh api --method PUT "repos/{owner}/{repo}/environments/$env_name" >/dev/null
 
 set_var() {
@@ -30,6 +29,7 @@ set_var() {
 	gh variable set "$var_name" --env "$env_name" --body "$val"
 }
 
+# Variablen setzen
 set_var AWS_REGION aws_region
 set_var ARTIFACT_BUCKET artifact_bucket
 set_var FRONTEND_BUCKET frontend_bucket

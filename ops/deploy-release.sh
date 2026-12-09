@@ -3,6 +3,7 @@
 # Does not run tofu apply and does not create an instance.
 # The jar is downloaded from the GitHub Release. Nothing is rebuilt here.
 set -eu
+# Parameter
 version=${1:?usage: deploy-release.sh X.Y.Z [both|backend|frontend] [staging|prod]}
 part=${2:-both}
 target_env=${3:-${TICTACTEST_ENV:-staging}}
@@ -24,6 +25,7 @@ fi
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 infra="$root/infra/envs/$target_env"
 
+# Zielwerte
 if [ -n "${ARTIFACT_BUCKET:-}" ]; then
 	bucket=$ARTIFACT_BUCKET
 	frontend_bucket=${FRONTEND_BUCKET:?FRONTEND_BUCKET}
@@ -40,6 +42,7 @@ else
 	frontend_url=$(tofu -chdir="$infra" output -raw frontend_url | tr -d '\r')
 fi
 
+# AWS-Check
 aws sts get-caller-identity --region "$region" >/dev/null
 aws s3api head-bucket --bucket "$bucket" --region "$region"
 
@@ -47,6 +50,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 base="https://github.com/EmilSchibli/450-tictactest-mvk/releases/download/v$version"
 
+# Backend deployen
 deploy_backend() {
 	curl -fsSL -o "$work/tictactest-$version.jar" "$base/tictactest-$version.jar"
 	curl -fsSL -o "$work/webconsole.zip" "$base/tictactest-webconsole-$version.zip"
@@ -92,6 +96,7 @@ deploy_backend() {
 	echo "running backend $got"
 }
 
+# Frontend deployen
 deploy_frontend() {
 	curl -fsSL -o "$work/frontend.zip" "$base/tictactest-frontend-$version.zip"
 	unzip -q "$work/frontend.zip" -d "$work/front"

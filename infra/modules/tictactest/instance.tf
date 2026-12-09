@@ -1,3 +1,4 @@
+# AMI & Rolle
 data "aws_ami" "amazon_linux" {
   most_recent = true
   owners      = ["amazon"]
@@ -17,6 +18,7 @@ data "aws_iam_instance_profile" "lab" {
   name = var.instance_profile_name
 }
 
+# Start-Skripte
 locals {
   corretto_url    = "https://corretto.aws/downloads/resources/25.0.5.1.2/amazon-corretto-25.0.5.1.2-linux-x64.tar.gz"
   corretto_sha256 = "8d2be3f035dbdb7f7475e2f7009b7dc20683bfc351ad41064218c8de596c9644"
@@ -31,6 +33,7 @@ locals {
   unit_file = file("${path.module}/templates/tictactest.service")
 }
 
+# EC2-Instanz
 resource "aws_instance" "web" {
   ami                     = data.aws_ami.amazon_linux.id
   instance_type           = var.instance_type
