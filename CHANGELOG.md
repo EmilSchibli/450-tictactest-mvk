@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.0 - 2026-12-09
+
+### Added
+- X-App-Header im Versionsdienst und Hinweis im Frontend für Promotion-Test 1.8.0
+
+### Changed
+- Keine
+
+### Fixed
+- Keine
+
 ## 1.7.0 - 2026-12-09
 
 ### Added
