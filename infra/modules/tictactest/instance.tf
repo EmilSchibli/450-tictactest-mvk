@@ -32,13 +32,14 @@ locals {
 }
 
 resource "aws_instance" "web" {
-  ami                    = data.aws_ami.amazon_linux.id
-  instance_type          = var.instance_type
-  subnet_id              = data.aws_subnets.default.ids[0]
-  key_name               = var.key_name
-  vpc_security_group_ids = [aws_security_group.web.id]
-  iam_instance_profile   = data.aws_iam_instance_profile.lab.name
-  depends_on             = [terraform_data.ensure_public_route]
+  ami                     = data.aws_ami.amazon_linux.id
+  instance_type           = var.instance_type
+  subnet_id               = data.aws_subnets.default.ids[0]
+  key_name                = var.key_name
+  vpc_security_group_ids  = [aws_security_group.web.id]
+  iam_instance_profile    = data.aws_iam_instance_profile.lab.name
+  disable_api_termination = var.termination_protection
+  depends_on              = [terraform_data.ensure_public_route]
 
   user_data_replace_on_change = false
   user_data = templatefile("${path.module}/templates/user-data.sh.tftpl", {

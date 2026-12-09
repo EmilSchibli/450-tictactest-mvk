@@ -48,15 +48,18 @@ data "aws_subnets" "default" {
 
 resource "aws_security_group" "web" {
   name_prefix = coalesce(var.security_group_name_prefix, "tictactest-${var.environment}-")
-  description = "SSH nur von der eigenen Adresse, Spiel und Version aus dem Browser"
+  description = var.allow_ssh ? "SSH nur von der eigenen Adresse, Spiel und Version aus dem Browser" : "Nur Spiel und Version aus dem Browser (kein SSH)"
   vpc_id      = data.aws_vpc.default.id
 
-  ingress {
-    description = "SSH fuer Deploy und Fehlersuche, nur von ssh_cidr"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.ssh_cidr]
+  dynamic "ingress" {
+    for_each = var.allow_ssh ? [1] : []
+    content {
+      description = "SSH fuer Deploy und Fehlersuche, nur von ssh_cidr"
+      from_port   = 22
+      to_port     = 22
+      protocol    = "tcp"
+      cidr_blocks = [var.ssh_cidr]
+    }
   }
 
   ingress {

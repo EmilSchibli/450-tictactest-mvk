@@ -12,10 +12,6 @@ variable "key_name" {
   type = string
 }
 
-variable "ssh_cidr" {
-  type = string
-}
-
 variable "instance_profile_name" {
   type    = string
   default = "LabInstanceProfile"

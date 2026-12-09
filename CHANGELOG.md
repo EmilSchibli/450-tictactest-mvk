@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0 - 2026-12-09
+
+### Added
+- Konfigurationsgesteuertes Umgebungs-Banner (`STAGING` / `DEV`) im Frontend über `config.js`
+
+### Changed
+- Release-Deployment zielt ausdrücklich auf das GitHub Environment `staging`
+
+### Fixed
+- Web-Konsole-Startskript wiederhergestellt (nach dem absichtlich defekten Release 1.6.0)
+
 ## 1.6.0 - 2026-11-25
 
 ### Added

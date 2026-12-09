@@ -19,13 +19,20 @@ variable "key_name" {
   type        = string
 }
 
+variable "allow_ssh" {
+  description = "Ob Port 22 von ssh_cidr erlaubt ist. Auf prod standardmaessig aus."
+  type        = bool
+  default     = false
+}
+
 variable "ssh_cidr" {
-  description = "Einzige Adresse, die SSH darf, als CIDR, zum Beispiel 203.0.113.10/32."
+  description = "Einzige Adresse, die SSH darf, als CIDR (nur noetig wenn allow_ssh = true)."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(cidrnetmask(var.ssh_cidr))
-    error_message = "ssh_cidr muss ein CIDR sein, zum Beispiel 203.0.113.10/32."
+    condition     = !var.allow_ssh || (var.ssh_cidr != null && can(cidrnetmask(var.ssh_cidr)))
+    error_message = "Wenn allow_ssh = true ist, muss ssh_cidr ein gueltiges CIDR sein (z. B. 203.0.113.10/32)."
   }
 }
 
@@ -45,4 +52,16 @@ variable "security_group_name_prefix" {
   description = "Optionaler name_prefix fuer die Security Group."
   type        = string
   default     = null
+}
+
+variable "termination_protection" {
+  description = "AWS EC2 Termination Protection (disable_api_termination). Auf prod aktiv."
+  type        = bool
+  default     = false
+}
+
+variable "enable_frontend_versioning" {
+  description = "Aktiviert S3-Versionierung auf dem Frontend-Bucket (auf prod zur Wiederherstellung)."
+  type        = bool
+  default     = false
 }

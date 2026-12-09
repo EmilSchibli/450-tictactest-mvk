@@ -13,6 +13,16 @@ h1, h2 {
 	margin: 0 0 0.4rem;
 }
 
+#env-banner {
+	margin: 0 0 1rem;
+	padding: 0.55rem 0.9rem;
+	background: #c85a17;
+	color: #fff;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	border-radius: 4px;
+}
+
 header p, .rules p, .versions p {
 	margin: 0.2rem 0;
 }

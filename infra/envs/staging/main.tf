@@ -20,8 +20,11 @@ module "tictactest" {
   aws_region                 = var.aws_region
   instance_type              = var.instance_type
   key_name                   = var.key_name
+  allow_ssh                  = true
   ssh_cidr                   = var.ssh_cidr
   instance_profile_name      = var.instance_profile_name
   bucket_env_suffix          = ""
   security_group_name_prefix = "tictactest-"
+  termination_protection     = false
+  enable_frontend_versioning = false
 }

@@ -16,11 +16,13 @@ provider "aws" {
 module "tictactest" {
   source = "../../modules/tictactest"
 
-  environment           = "prod"
-  aws_region            = var.aws_region
-  instance_type         = var.instance_type
-  key_name              = var.key_name
-  ssh_cidr              = var.ssh_cidr
-  instance_profile_name = var.instance_profile_name
-  bucket_env_suffix     = "-prod"
+  environment                = "prod"
+  aws_region                 = var.aws_region
+  instance_type              = var.instance_type
+  key_name                   = var.key_name
+  allow_ssh                  = false
+  instance_profile_name      = var.instance_profile_name
+  bucket_env_suffix          = "-prod"
+  termination_protection     = true
+  enable_frontend_versioning = true
 }

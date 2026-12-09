@@ -57,6 +57,17 @@ resource "aws_s3_bucket_public_access_block" "frontend" {
   depends_on = [terraform_data.frontend_bucket]
 }
 
+resource "aws_s3_bucket_versioning" "frontend" {
+  count  = var.enable_frontend_versioning ? 1 : 0
+  bucket = local.frontend_bucket
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+
+  depends_on = [terraform_data.frontend_bucket]
+}
+
 resource "aws_s3_bucket_website_configuration" "frontend" {
   bucket = local.frontend_bucket
 
@@ -88,7 +99,8 @@ resource "aws_s3_object" "config" {
   key          = "config.js"
   content_type = "text/javascript"
   content = templatefile("${path.module}/templates/config.js.tftpl", {
-    public_ip = aws_eip.web.public_ip
+    public_ip   = aws_eip.web.public_ip
+    environment = var.environment
   })
 
   depends_on = [aws_s3_bucket_policy.frontend]

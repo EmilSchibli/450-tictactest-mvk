@@ -1,5 +1,11 @@
 const config = window.TICTACTEST_CONFIG;
 const status = document.getElementById("status");
+const envBanner = document.getElementById("env-banner");
+
+if (config && config.environment && config.environment !== "prod") {
+	envBanner.textContent = config.environment.toUpperCase() + " – Testumgebung";
+	envBanner.hidden = false;
+}
 
 if (!config || !config.consoleUrl || !config.versionUrl) {
 	status.textContent = "config.js legt consoleUrl und versionUrl nicht fest.";
