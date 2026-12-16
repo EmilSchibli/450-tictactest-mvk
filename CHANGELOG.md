@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.11.0 - 2026-12-16
+
+### Added
+- Keine
+
+### Changed
+- Absichtlicher Smoke-Test-Fehler (fehlendes `#terminal`-iframe) für Gate-Nachweis 1.11.0
+
+### Fixed
+- Keine
+
 ## 1.10.0 - 2026-12-16
 
 ### Added
