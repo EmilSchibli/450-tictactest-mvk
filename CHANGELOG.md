@@ -22,6 +22,17 @@
 ### Fixed
 - Keine
 
+## 1.10.1 - 2026-12-16
+
+### Added
+- Regressionstest für Eingaben mit Leerzeichen in `HumanPlayerTest`
+
+### Changed
+- Keine
+
+### Fixed
+- Führende und nachfolgende Leerzeichen bei der Spielereingabe in `HumanPlayer` trimmen
+
 ## 1.10.0 - 2026-12-16
 
 ### Added
