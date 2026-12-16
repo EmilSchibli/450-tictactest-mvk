@@ -26,4 +26,10 @@ class HumanPlayerTest implements WithAssertions {
 		assertThatExceptionOfType(NumberFormatException.class)
 				.isThrownBy(() -> new HumanPlayer().play(toBoard(EMPTY), Stone.CROSS));
 	}
+
+	@Test
+	@StdIo({ " 4 " })
+	void givenWhitespaceInput_whenHumanPlays_thenTrimsAndReturnsMove() {
+		assertThat(new HumanPlayer().play(toBoard(EMPTY), Stone.CROSS)).isEqualTo(4);
+	}
 }
