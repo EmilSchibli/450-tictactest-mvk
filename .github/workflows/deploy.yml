@@ -208,7 +208,7 @@ jobs:
   prod-gate:
     name: Promotion Gate (prod)
     needs: [prepare, deploy-staging]
-    if: ${{ needs.prepare.result == 'success' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') && needs.prepare.outputs.run_prod == 'true' }}
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') && needs.prepare.outputs.run_prod == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check release status and staging evidence
