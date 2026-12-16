@@ -240,7 +240,7 @@ Seit Auftrag 324-1/324-2 gibt es neben `dev` (lokal) zwei getrennte Cloud-Umgebu
 
 Gleich bleiben AMI, Instanztyp (`instance_type` pro Umgebung konfigurierbar), Ports `7681`/`7682`, `tictactest.service` und der Deploy-Ablauf (`ops/deploy-release.sh`). Unterschiedlich sind IP, Instanz-ID, Bucket-Namen, `config.js` (inkl. `environment` für das `STAGING`-Banner), sowie die Härtung auf `prod` (`allow_ssh = false`, S3-Versionierung, `disable_api_termination = true`).
 
-Ein Release wird einmal gebaut (`build once, deploy many`). Ein Tag `v*` deployt automatisch nach `environment: staging`; `prod` folgt erst nach Abnahme und manueller Promotion (Auftrag 324-3). Die Änderungserkennung gilt gegen den letzten Tag, nicht gegen den Stand einer Umgebung. Hinkt `prod` hinterher, deployt man dort die gewünschte Version vollständig von Hand (`both`), nicht nur den Unterschied zum letzten Tag.
+Ein Release wird einmal gebaut (`build once, deploy many`). Ein Tag `v*` deployt automatisch nach `environment: staging` und wartet danach im `Promotion Gate (prod)` sowie über den Required Reviewer auf die Freigabe für `prod` (Auftrag 324-3). `ops/release-changes.sh` vergleicht seit Auftrag 324-3 gegen die **auf der jeweiligen Zielumgebung laufenden Versionen** (Backend und Frontend getrennt), sodass `prod` beim Überspringen oder beim Hotfix genau die fehlenden Änderungen ohne Neubau erhält.
 
 ## Nachweise
 
@@ -264,3 +264,97 @@ Die Läufe sind vom 25. November 2026.
 `v1.6.0` bricht das Startskript mit Absicht ab. `main` enthält den Abbruch nicht mehr. Der Tag `v1.6.0` enthält ihn noch. Der erste Versuch scheiterte an der beendeten Lab-Session, bevor das Jar hochgeladen war. Mit neuen Secrets hat `systemctl restart` den Dienst neu gestartet, der Prozess ist sofort beendet, und die HTTP-Prüfung hat den Lauf rot gemacht. Von der ersten verweigerten Verbindung bis zur wieder erreichbaren Version `1.5.0` vergingen 2 Minuten 27 Sekunden. Davon hat die Prüfung selbst bis 12:09:04 UTC gebraucht. Der anschliessende Deploy hat die spielbare Version um 12:10:26 UTC wieder gemeldet.
 
 `tofu destroy` hat 12 Ressourcen entfernt, `tofu apply` hat 12 neu angelegt. Die Bucket-Namen und `FRONTEND_URL` sind gleich geblieben. Neu sind die Instanz `i-03ef3920bdfaa4b41`, die Elastic IP `16.146.174.142` und die Security Group `sg-0c8043ec50259abdc`. Vorher waren es `i-07c5ac3482c360423` und `32.184.161.188`. In GitHub mussten nur `INSTANCE_ID` und `VERSION_URL` geändert werden. `config.js` kommt aus OpenTofu und zeigt auf `http://16.146.174.142:7681`. Der Deploy von `1.5.0` hat diese Datei nicht überschrieben. Die Seite zeigt beide Nummern `1.5.0`.
+
+---
+
+## Promotion nach prod, Smoke-Tests und Hotfix (Auftrag 324-3)
+
+### Promotion-Ablauf und Schutz von `prod`
+
+```mermaid
+flowchart LR
+  rel["Release v* (GitHub Release)"] --> stg["Deploy & Check (staging)"]
+  stg --> smokeStg["ops/smoke-test.sh + ops/env-checks.sh"]
+  smokeStg --> gate["Promotion Gate (prod)"]
+  gate --> rev{"Required Reviewer (prod, Tag v*)"}
+  rev -->|Approve| prd["Deploy & Check (prod)"]
+  prd --> smokePrd["ops/smoke-test.sh + ops/env-checks.sh"]
+```
+
+- **Schutz von `prod`:** Das GitHub Environment `prod` verlangt den Required Reviewer (`EmilSchibli`) und erlaubt Deployments ausschliesslich von Tags nach dem Muster `v*` (damit funktionieren auch Hotfix-Tags `vX.Y.Z` ab `hotfix/*`, aber keine Branch-Pushes von `main`). Alle Ziel-URLs, Bucket-Namen und Instanz-IDs stammen aus dem jeweiligen GitHub Environment, die Session-Keys aus Repository Secrets.
+- **Unveränderte Artefakte (*build once, deploy many*):** `deploy-prod` lädt exakt die veröffentlichten Release-Dateien (`tictactest-X.Y.Z.jar`, `tictactest-webconsole-X.Y.Z.zip`, `tictactest-frontend-X.Y.Z.zip`) vom GitHub Release – es wird nichts neu kompiliert.
+- **Umgebungsbezogene Änderungserkennung:** `ops/release-changes.sh vX.Y.Z <running_be> <running_fe>` vergleicht den Ziel-Tag getrennt gegen die aktuell auf der Zielumgebung laufende Backend- und Frontend-Version. Überspringt `prod` einen Release, holt es beim nächsten freigegebenen Release automatisch beide Teile nach.
+- **Getrennte Parallelität:** `deploy-staging` (`concurrency: deploy-staging`) und `deploy-prod` (`concurrency: deploy-prod`) blockieren jeweils nur parallele Deployments auf **derselben** Umgebung, während verschiedene Umgebungen gleichzeitig laufen dürfen.
+- **Smoke-Tests & Umgebungsprüfungen:** Nach jedem Deployment auf `staging` und `prod` laufen schreibgeschützt `ops/smoke-test.sh` (Frontend-HTML + `#terminal`-iframe, `/version.txt`, `config.js`-URLs, `ttyd` `/` & `/token` HTTP 200, Backend `/version` + CORS) und `ops/env-checks.sh` (Banner-Config, S3 ohne Jar-/State-Leak, Port 22 auf `prod` geschlossen, JAR-SHA256-Vergleich zwischen Release und EC2 per SSM). Fehler brechen den Workflow ab; der Markdown-Report (`env-check-report-<env>-<version>.md`) wird auch bei Fehlern als Artefakt hochgeladen.
+- **Manueller Deploy & Abgelehnte Releases:** `workflow_dispatch` erlaubt `version` und `target` (`staging` oder `prod`). `Promotion Gate (prod)` prüft sowohl bei automatischen als auch bei manuellen Läufen auf `Pre-Release`, auf `STATUS: REJECTED` im Release-Text (blockiert auch nach dem *Approve* noch einmal in `deploy-prod`) sowie auf ein historisch erfolgreiches `staging`-Deployment desselben Tags.
+
+### Umgang mit abgelaufenen AWS-Learner-Lab-Credentials bei verzögerter `prod`-Freigabe
+
+Zwischen automatischem `staging`-Deployment und manueller `prod`-Freigabe können Stunden oder Tage vergehen. Läuft die ca. 4-stündige Learner-Lab-Session in dieser Zeit ab, hinterlegt AWS die Deny-Policy `voc-cancel-cred` und stoppt laufende EC2-Instanzen.
+
+- **Verhalten in der Pipeline:** `deploy-prod` führt direkt zu Beginn einen `AWS session check` aus (`aws sts get-caller-identity` **und** `aws s3api head-bucket --bucket "$ARTIFACT_BUCKET"` – letzteres ist nötig, weil `sts get-caller-identity` auch unter `voc-cancel-cred` noch Exit-Code `0` liefert). Schlägt die Prüfung fehl, bricht der Job ab, bevor `s3://.../current` oder der Frontend-Bucket verändert werden. Die produktive Umgebung bleibt unverändert auf der bisherigen Version.
+- **Vorgehen zur Behebung:**
+  1. AWS Learner Lab neu starten und neue `[default]`-Credentials holen.
+  2. Die drei GitHub Repository Secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`) aktualisieren.
+  3. Gestoppte EC2-Instanzen (`staging` und `prod`) wieder starten und warten, bis SSM `PingStatus=Online` meldet.
+  4. Nur den fehlgeschlagenen `deploy-prod`-Job über *Re-run failed jobs* neu ausführen – die gebauten Artefakte bleiben unverändert und `staging` wird nicht unnötig neu deployt.
+
+### Prüfung der 4 Vermutungen aus Auftrag 324-1
+
+1. **`release.yml` auf Hotfix-Branches:** Die bisherige Prüfung `git merge-base --is-ancestor "$GITHUB_SHA" origin/main` schlug bei Tags auf `hotfix/*` fehl. Anpassung: `release.yml` akzeptiert Tags auf `origin/main` **oder** `origin/hotfix/*`.
+2. **Änderungserkennung beim Hotfix-Tag:** `ops/release-changes.sh` im alten 1-Argument-Modus hätte gegen den letzten Git-Tag verglichen (z. B. `v1.12.0` auf `main` statt `v1.10.0` auf `prod`). Anpassung: Im Pipeline-Modus (`vX.Y.Z <running_be> <running_fe>`) wird direkt gegen den laufenden Stand von `staging` bzw. `prod` verglichen.
+3. **GitHub `Latest`-Flag:** GitHub markiert einen frisch erstellten Release standardmässig als *Latest*, selbst bei kleinerer Versionsnummer. Anpassung: `release.yml` sortiert alle `vX.Y.Z`-Tags mit `sort -V` und setzt `--latest=false`, wenn der Tag nicht der höchste SemVer-Tag ist (im Test `v1.10.1` bestätigt: `v1.12.0` blieb *Latest*). Für das EC2-Startskript `fetch.sh` spielt *Latest* zudem keine Rolle, weil die Instanz ausschliesslich `s3://<artifact-bucket>/current` liest.
+4. **Changelog beim Rückmerge:** Beim Merge von `hotfix/v1.10.1` zurück in `main` entstand wie erwartet ein Merge-Konflikt am Dateianfang von `CHANGELOG.md` (beide Zweige hatten neue Abschnitte über `1.10.0` eingefügt). Der Konflikt wurde manuell so aufgelöst, dass alle Versionen (`1.12.0`, `1.11.0`, `1.10.1`, `1.10.0`) erhalten blieben.
+
+### Hotfix-Notfallanleitung (Schritt für Schritt)
+
+```sh
+# 1. Laufenden prod-Stand prüfen und vom prod-Tag abzweigen
+curl -fsS http://32.187.27.199:7682/version
+git fetch origin --tags
+git checkout -b hotfix/vX.Y.Z+1 vX.Y.Z
+
+# 2. Regressionstest schreiben, der den Fehler vor dem Fix nachweist (muss ROT sein)
+./gradlew test --no-daemon
+
+# 3. Fix einbauen, Abschnitt ## X.Y.Z+1 - YYYY-MM-DD in CHANGELOG.md ergänzen, lokal prüfen (muss GRÜN sein)
+./gradlew test --no-daemon
+
+# 4. Hotfix-Branch, Tag und Release pushen (Release wird automatisch mit --latest=false gebaut)
+git add <geaenderte-dateien> CHANGELOG.md
+git commit -m "fix: <kurze beschreibung> (hotfix X.Y.Z+1)"
+git push origin hotfix/vX.Y.Z+1
+git tag vX.Y.Z+1
+git push origin vX.Y.Z+1
+
+# 5. Nach erfolgreichem staging-Smoke/Env-Check in GitHub Environments "prod" freigeben (Approve)
+# 6. Live-Stand auf prod prüfen (darf nur den Fix enthalten, keine unfertigen main-Änderungen)
+curl -fsS http://32.187.27.199:7682/version
+
+# 7. Fix zurück nach main mergen (CHANGELOG-Konflikt sauber lösen) und Hotfix-Branch löschen
+git checkout main
+git merge hotfix/vX.Y.Z+1
+./gradlew test --no-daemon
+git push origin main
+git branch -d hotfix/vX.Y.Z+1
+git push origin --delete hotfix/vX.Y.Z+1
+
+# 8. Regulären Release (vN+1.0.0 oder Patch) auf main taggen, damit staging wieder den aktuellen Gesamtstand hat
+```
+
+### Nachweise Auftrag 324-3 (Teil 5)
+
+Die Läufe stammen vom 16. Dezember 2026 (`staging`: `i-08137a523d3c64711`, `prod`: `i-01b819a8e72d29d30`).
+
+| Fall | Workflow-Läufe | `staging` vorher → nachher (BE / FE) | `prod` vorher → nachher (BE / FE) | Ergebnis |
+|---|---|---|---|---|
+| Push auf `main` ohne Tag (`8a13fdb`) | [CI 49737439369](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49737439369) | `1.7.0 / 1.7.0` → unverändert | `1.7.0 / 1.7.0` → unverändert | CI lief, `Deploy` startete nicht |
+| **1. Normale Promotion (`v1.8.0`)** | [Deploy 48298717358](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/48298717358) | `1.7.0 / 1.7.0` → `1.8.0 / 1.8.0` | `1.7.0 / 1.7.0` → `1.8.0 / 1.8.0` | `staging` & `prod` identische JAR-SHA256: `edfefcbe1dde20963a856608a53e993e53c9d0e914ce9c59e9de4f62a9a92007` |
+| **2a. Abgelehnter Release (`v1.9.0`)** | [Release 49737918758](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49737918758), [Deploy 49737918710](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49737918710), [Block-Test 49738714468](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49738714468) | `1.8.0 / 1.8.0` → `1.9.0 / 1.8.0` | `1.8.0 / 1.8.0` → `1.8.0 / 1.8.0` | Auf `prod` abgelehnt & `STATUS: REJECTED` gesetzt; manueller `workflow_dispatch` scheiterte rot in `Promotion Gate (prod)` |
+| **2b. Überspringen (`v1.10.0`)** | [Release 49738865979](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49738865979), [Deploy 49738865958](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49738865958) | `1.9.0 / 1.8.0` → `1.9.0 / 1.10.0` (nur FE) | `1.8.0 / 1.8.0` → `1.10.0 / 1.10.0` (`backend=true`, `frontend=true`) | `prod` holte automatisch die Backend-Änderung aus `1.9.0` (`X-Release-Check: 1.9.0`) plus Frontend `1.10.0` nach |
+| **3. Fehlgeschlagenes Gate (`v1.11.0`) & Recovery (`v1.12.0`)** | `v1.11.0`: [Release 49739507390](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49739507390), [Deploy 49739507554](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49739507554); `v1.12.0`: [Release 49739937336](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49739937336), [Deploy 49739937460](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49739937460) | `1.9.0 / 1.10.0` → `1.9.0 / 1.11.0` (Gate rot) → `1.9.0 / 1.12.0` (Recovery) | `1.10.0 / 1.10.0` → unverändert (`1.10.0 / 1.10.0`) | Fehlendes `#terminal`-iframe brach `Smoke tests (staging)` ab; `prod-gate` & `deploy-prod` übersprungen (keine Freigabe möglich); `v1.12.0` stellte `staging` wieder her |
+| **4a. Hotfix (`v1.10.1` ab `v1.10.0`)** | [Release 49740308288](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49740308288), [Deploy 49740308412](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49740308412) | `1.9.0 / 1.12.0` → `1.10.1 / 1.10.1` | `1.10.0 / 1.10.0` → `1.10.1 / 1.10.0` (`backend=true`, `frontend=false`) | Regressionstest `HumanPlayerTest.givenWhitespaceInput_whenHumanPlays_thenTrimsAndReturnsMove` schlug vor dem Fix fehl (`NumberFormatException`), nach `.trim()` grün; `v1.12.0` blieb *Latest*; `prod` erhielt nur Backend `1.10.1` ohne `1.12.0`/WIP von `main` |
+| **4b. Rückmerge & `v1.13.0` auf `staging`** | Merge `1059d4a`, [Release 49741139890](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49741139890), [Deploy 49741140007](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49741140007) | `1.10.1 / 1.10.1` → `1.10.1 / 1.13.0` | `1.10.1 / 1.10.0` → unverändert | Hotfix zurück nach `main` gemergt (`CHANGELOG`-Konflikt gelöst, Branch `hotfix/v1.10.1` gelöscht); `staging` hat den Hotfix-Backend-Stand plus neues Frontend `1.13.0` |
+| **5. Rollback auf `prod` (`1.10.1` → `1.10.0`)** | [Rollback 49742130756](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49742130756) (`--ref v1.14.1`, `target=prod`, `version=1.10.0`) | `1.10.1 / 1.13.0` → unverändert | `1.10.1 / 1.10.0` → `1.10.0 / 1.10.0` | `prod` per manuellem `workflow_dispatch` & Freigabe innerhalb der Pipeline zurück auf `1.10.0`; `staging` blieb unberührt auf `1.10.1 / 1.13.0` |
+
+**Hinweis zu Fall 5 (Erkenntnisse aus dem Live-Test):** Beim ersten Rollback-Versuch ([49741138701](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49741138701)) lehnte `Promotion Gate (prod)` `v1.10.0` fälschlich ab, weil GitHub neuere `staging`-Deployments über ältere legt und den Status älterer Deployments dabei auf `inactive` setzt (`3499a2b` prüft daher alle Status-Einträge auf historisches `success`). Beim zweiten Versuch ([49741562768](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49741562768)) wurde `deploy-prod` trotz grünem `Promotion Gate (prod)` übersprungen, weil GitHub Actions implizites `success()` transitiv über den übersprungenen `deploy-staging`-Job auswertet (`f2d9848` ergänzt explizites `always() && !cancelled() && ...` auf `deploy-prod`). Danach lief Rollback [49742130756](https://github.com/EmilSchibli/450-tictactest-mvk/actions/runs/49742130756) komplett grün durch.

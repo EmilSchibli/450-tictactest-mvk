@@ -52,7 +52,7 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 | Wer benutzt die Umgebung? | Entwickler lokal | Entwickler / Tester / Pipeline `[umgesetzt]` | Spielerinnen und Spieler `[umgesetzt]` |
 | Wo läuft sie? | Devcontainer, lokal | AWS (`infra/envs/staging`) `[umgesetzt]` | AWS (`infra/envs/prod`) `[umgesetzt]` |
 | Was wird deployt? | lokaler Build (`gradlew run`) | Release-Artefakte aus GitHub Release `[umgesetzt]` | dieselben unveränderten Release-Artefakte `[umgesetzt]` |
-| Was löst ein Deployment aus? | manuell lokal | automatisch bei Release-Tag `v*` `[umgesetzt]` | manuelle Promotion + Freigabe `[geplant 324-3]` |
+| Was löst ein Deployment aus? | manuell lokal | automatisch bei Release-Tag `v*` `[umgesetzt]` | manuelle Promotion + Freigabe `[umgesetzt 324-3]` |
 | Debug-Ausgaben, Fehlermeldungen, Log-Level | alles sichtbar in der Konsole | Logs in `journald` / SSM zur Fehlersuche `[umgesetzt]` | keine Debug-Infos nach aussen, nur Betriebslogs `[konzeptionell]` |
 | Daten (falls Spielstände/Rangliste existieren würden) | Dummy-Daten lokal, dürfen weg, kein Backup `[konzeptionell]` | Testdaten, dürfen bei Rebuild weg, kein Backup `[konzeptionell]` | echte Spielstände, dürfen nicht verloren gehen, regelmässiges Backup `[konzeptionell]` |
 | Zugriff (App, Logs, SSH) | Entwickler voll lokal | Team auf App, Logs, SSM/SSH (`ssh_cidr`) `[umgesetzt]` | Spieler nur auf App (7681/7682); Admin über SSM; SSH auf `prod` geschlossen `[umgesetzt]` |
@@ -71,7 +71,7 @@ Konzept zu Auftrag 324-1. Grundlage für den Umbau auf `staging` und `prod` (324
 - **Muss/darf anders sein:**
   - Elastic IP, Instanz-ID, Bucket-Namen, `Environment`-Tags, SSH-Regel (`allow_ssh`), S3-Versionierung (`enable_frontend_versioning`) und EC2-Löschschutz (`termination_protection`) → kommen aus der **Infrastruktur** (OpenTofu).
   - `consoleUrl`, `versionUrl` und `environment` (`STAGING`-Banner) in `config.js` sowie die jeweiligen GitHub Environment Variables → kommen aus der **Konfiguration**, nicht aus dem Artefakt.
-- **Verwechslung vermeiden:** Eigene Verzeichnisse für OpenTofu (`infra/envs/staging` vs. `infra/envs/prod`), deutliche Bucket-Namen (`-prod-`), sichtbares `STAGING`-Banner aus `config.js`, eigene AWS-Tags sowie getrennte GitHub Environments (Freigabe-Regel für `prod` folgt in 324-3).
+- **Verwechslung vermeiden:** Eigene Verzeichnisse für OpenTofu (`infra/envs/staging` vs. `infra/envs/prod`), deutliche Bucket-Namen (`-prod-`), sichtbares `STAGING`-Banner aus `config.js`, eigene AWS-Tags sowie getrennte GitHub Environments (Freigabe- und Tag-Regel für `prod` in 324-3 umgesetzt).
 
 ---
 
