@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.0 - 2026-12-16
+
+### Added
+- Keine
+
+### Changed
+- Keine
+
+### Fixed
+- Terminal-iframe im Frontend wiederhergestellt
+
 ## 1.11.0 - 2026-12-16
 
 ### Added
