@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.0 - 2026-12-16
+
+### Added
+- Keine
+
+### Changed
+- Keine
+
+### Fixed
+- Rollback-Gate prüft volle Staging-Deployment-Historie statt nur jüngsten Status (`inactive`)
+
 ## 1.13.0 - 2026-12-16
 
 ### Added

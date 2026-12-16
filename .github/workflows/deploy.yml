@@ -233,8 +233,8 @@ jobs:
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$STAGING_RESULT" != "success" ]; then
             ok_staging=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=staging&ref=v$VERSION&per_page=10" --jq '.[].id' | while read -r did; do
-              state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$did/statuses?per_page=1" --jq '.[0].state // ""')
-              if [ "$state" = "success" ]; then
+              # Historisches success zählt auch nach inactive
+              if gh api "repos/$GITHUB_REPOSITORY/deployments/$did/statuses?per_page=100" --jq '[.[].state] | any(. == "success")' | grep -qx 'true'; then
                 echo "yes"
                 break
               fi
