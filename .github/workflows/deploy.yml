@@ -115,7 +115,12 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
-        run: aws sts get-caller-identity >/dev/null
+          ARTIFACT_BUCKET: ${{ vars.ARTIFACT_BUCKET }}
+        run: |
+          if ! aws sts get-caller-identity >/dev/null 2>&1 || ! aws s3api head-bucket --bucket "$ARTIFACT_BUCKET" --region "$AWS_DEFAULT_REGION" >/dev/null 2>&1; then
+            echo "::error::AWS Learner Lab Session abgelaufen. Neue Secrets setzen und Job neu starten."
+            exit 1
+          fi
 
       - name: Compute diff vs running staging and deploy
         id: deploy
@@ -133,8 +138,8 @@ jobs:
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
         run: |
           set -eu
-          running_be=$(curl -fsS "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
-          running_fe=$(curl -fsS "$FRONTEND_URL/version.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          running_be=$(curl -fsS --max-time 8 "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+          running_fe=$(curl -fsS --max-time 8 "$FRONTEND_URL/version.txt" 2>/dev/null | tr -d '[:space:]' || true)
           plan=$(sh ops/release-changes.sh "v$VERSION" "${running_be:-none}" "${running_fe:-none}")
           printf '%s\n' "$plan"
           backend=$(printf '%s\n' "$plan" | awk -F= '$1=="backend" { print $2 }')
@@ -203,7 +208,7 @@ jobs:
   prod-gate:
     name: Promotion Gate (prod)
     needs: [prepare, deploy-staging]
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.run_prod == 'true' }}
+    if: ${{ needs.prepare.result == 'success' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') && needs.prepare.outputs.run_prod == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check release status and staging evidence
@@ -289,8 +294,9 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+          ARTIFACT_BUCKET: ${{ vars.ARTIFACT_BUCKET }}
         run: |
-          if ! aws sts get-caller-identity >/dev/null 2>&1; then
+          if ! aws sts get-caller-identity >/dev/null 2>&1 || ! aws s3api head-bucket --bucket "$ARTIFACT_BUCKET" --region "$AWS_DEFAULT_REGION" >/dev/null 2>&1; then
             echo "::error::AWS Learner Lab Session abgelaufen. Neue Secrets setzen und Job neu starten."
             exit 1
           fi
@@ -311,8 +317,8 @@ jobs:
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
         run: |
           set -eu
-          running_be=$(curl -fsS "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
-          running_fe=$(curl -fsS "$FRONTEND_URL/version.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          running_be=$(curl -fsS --max-time 8 "$VERSION_URL" 2>/dev/null | tr -d '[:space:]' || true)
+          running_fe=$(curl -fsS --max-time 8 "$FRONTEND_URL/version.txt" 2>/dev/null | tr -d '[:space:]' || true)
           plan=$(sh ops/release-changes.sh "v$VERSION" "${running_be:-none}" "${running_fe:-none}")
           printf '%s\n' "$plan"
           backend=$(printf '%s\n' "$plan" | awk -F= '$1=="backend" { print $2 }')
