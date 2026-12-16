@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.13.0 - 2026-12-16
+
+### Added
+- Keine
+
+### Changed
+- Regulärer Release auf `main` inklusive rückgeführtem Hotfix `1.10.1`
+
+### Fixed
+- Keine
+
 ## 1.12.0 - 2026-12-16
 
 ### Added
