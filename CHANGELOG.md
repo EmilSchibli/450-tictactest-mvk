@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0 - 2026-12-16
+
+### Added
+- Keine
+
+### Changed
+- Hinweis im Frontend für Release 1.10.0
+
+### Fixed
+- Keine
+
 ## 1.9.0 - 2026-12-16
 
 ### Added
