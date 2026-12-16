@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.0 - 2026-12-16
+
+### Added
+- X-Release-Check-Header im Versionsdienst für Abnahmetest 1.9.0
+
+### Changed
+- Keine
+
+### Fixed
+- Keine
+
 ## 1.8.0 - 2026-12-09
 
 ### Added
