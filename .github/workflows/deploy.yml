@@ -258,7 +258,7 @@ jobs:
   deploy-prod:
     name: Deploy & Check (prod)
     needs: [prepare, prod-gate]
-    if: needs.prepare.outputs.run_prod == 'true'
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prod-gate.result == 'success' && needs.prepare.outputs.run_prod == 'true' }}
     runs-on: ubuntu-24.04
     environment:
       name: prod

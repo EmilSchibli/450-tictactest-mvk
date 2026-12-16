@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.1 - 2026-12-16
+
+### Added
+- Keine
+
+### Changed
+- Keine
+
+### Fixed
+- `deploy-prod` `if`-Bedingung für manuelle `prod`-Rollbacks nach übersprungenem `staging`-Job
+
 ## 1.14.0 - 2026-12-16
 
 ### Added
